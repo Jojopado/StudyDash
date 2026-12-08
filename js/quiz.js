@@ -10,7 +10,7 @@ export function initQuiz(c) { ctx = c; }
 const BANKS = [
   { id: 'tsmc', file: 'js/quiz-tsmc.json', short: '台積電單字', exam: 20, mins: 10 },   // 官方 288 單字；11/19 遠端面談可能線上英文測驗
   { id: 'rwst', file: 'js/quiz-rwst.json', short: '科技論文寫作', exam: 50, mins: 80 },   // 期中 11/4：50 題 80 分鐘
-  { id: 'iot', file: 'js/quiz-iot.json', short: 'IoT 期末證照', exam: 50, mins: 60 },   // 期末＝EPCglobal IoT Professional 證照 12/22；只放老師給的考古題
+  { id: 'iot', file: 'js/quiz-iot.json', short: 'IoT 期末證照', exam: 40, mins: 50 },   // 期末＝EPCIE 證照 12/22（正式卷 40 題 50 分鐘）；EPCIE 題庫＋老師給的考古題，重複題已刪
   { id: 'rfid', file: 'js/quiz-rfid.json', short: 'RFID／EPC', exam: 40, mins: 60 },   // GS1 認證考試 40 題、60 分鐘
   { id: 'dc', file: 'js/quiz-dc.json', short: '資料壓縮', exam: 30, mins: 45 },   // 期中 11/5 練習題（Ch1＋Ch5）
 ];
