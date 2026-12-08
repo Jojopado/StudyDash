@@ -10,12 +10,15 @@ export function initQuiz(c) { ctx = c; }
 const BANKS = [
   { id: 'tsmc', file: 'js/quiz-tsmc.json', short: '台積電單字', exam: 20, mins: 10 },   // 官方 288 單字；11/19 遠端面談可能線上英文測驗
   { id: 'rwst', file: 'js/quiz-rwst.json', short: '科技論文寫作', exam: 50, mins: 80 },   // 期中 11/4：50 題 80 分鐘
-  { id: 'iot', file: 'js/quiz-iot.json', short: 'IoT 物聯網', exam: 50, mins: 60 },
+  { id: 'iot', file: 'js/quiz-iot.json', short: 'IoT 期末證照', exam: 50, mins: 60 },   // 期末＝EPCglobal IoT Professional 證照 12/22；投影片新題 s1–s4
   { id: 'rfid', file: 'js/quiz-rfid.json', short: 'RFID／EPC', exam: 40, mins: 60 },   // GS1 認證考試 40 題、60 分鐘
   { id: 'dc', file: 'js/quiz-dc.json', short: '資料壓縮', exam: 30, mins: 45 },   // 期中 11/5 練習題（Ch1＋Ch5）
 ];
 const BANK_KEY = 'studydash.quiz.bank';
-const bankCfg = () => BANKS.find(b => b.id === quizUi.bank) || BANKS[0];
+// 拿掉的題庫存在 prefs.quizHidden（跟著帳號同步），題庫檔案不刪，隨時可以加回來
+const hiddenSet = () => new Set(store.prefs.quizHidden || []);
+const shownBanks = () => { const h = hiddenSet(); const v = BANKS.filter(b => !h.has(b.id)); return v.length ? v : [BANKS[0]]; };
+const bankCfg = () => shownBanks().find(b => b.id === quizUi.bank) || shownBanks()[0];
 const L = 'ABCD';
 
 const banks = {};       // id -> 題庫資料（載入後）
@@ -42,10 +45,10 @@ function load() {
   return loading;
 }
 
-const bank = () => banks[quizUi.bank];
+const bank = () => banks[bankCfg().id];
 const qById = id => bank()?.questions.find(q => q.id === id);
 const groupOf = id => bank()?.groups.find(g => g.id === id);
-const rec = () => (store.prefs.quiz || {})[quizUi.bank] || {};
+const rec = () => (store.prefs.quiz || {})[bankCfg().id] || {};
 const isWrong = r => r && r[2] === 0;
 
 function shuffle(a) {
@@ -57,12 +60,12 @@ const isFixed = r => isWrong(r) && r[4] === 1;
 
 function record(results) { // results: [{id, ok, p}]
   const all = { ...(store.prefs.quiz || {}) };
-  const r = { ...(all[quizUi.bank] || {}) };
+  const r = { ...(all[bankCfg().id] || {}) };
   for (const { id, ok, p } of results) {
     const [c, w] = r[id] || [0, 0, 0];
     r[id] = ok ? [c + 1, w, 1] : [c, w + 1, 0, p ?? null];
   }
-  all[quizUi.bank] = r;
+  all[bankCfg().id] = r;
   savePrefs({ quiz: all });
 }
 
@@ -107,7 +110,9 @@ function homeView() {
           : `<button class="btn small" data-action="quiz-group" data-id="${g.id}">▶ 依序做</button>`}</div></div>`;
   }).join('');
   const EXAM_SIZE = bankCfg().exam;
-  const tabs = BANKS.map(x => `<button type="button" class="${x.id === quizUi.bank ? 'on' : ''}" style="${x.id === quizUi.bank ? 'background:var(--accent);border-color:var(--accent)' : ''}" data-action="quiz-bank" data-id="${x.id}">${esc(x.short)}${banks[x.id] ? ` · ${banks[x.id].questions.length}` : ''}</button>`).join('');
+  const cur = bankCfg().id;
+  const tabs = shownBanks().map(x => `<button type="button" class="${x.id === cur ? 'on' : ''}" style="${x.id === cur ? 'background:var(--accent);border-color:var(--accent)' : ''}" data-action="quiz-bank" data-id="${x.id}">${esc(x.short)}${banks[x.id] ? ` · ${banks[x.id].questions.length}` : ''}</button>`).join('')
+    + `<button type="button" data-action="quiz-banks" title="拿掉或加回題庫">⚙ 管理題庫</button>`;
   return `<div class="page-head"><div><h1>測驗</h1><div class="sub">${esc(b.name)} ${esc(b.label || '考古題')} · ${s.total} 題 · 沒網路也能做</div></div></div>
     <div class="chips" style="margin-bottom:12px">${tabs}</div>
     <section class="card">
@@ -250,13 +255,13 @@ function fixView() {
 
 function setFixed(id, v) {
   const all = { ...(store.prefs.quiz || {}) };
-  const r = { ...(all[quizUi.bank] || {}) };
+  const r = { ...(all[bankCfg().id] || {}) };
   const x = r[id];
   if (!isWrong(x)) return;
   const y = [x[0], x[1], 0, x[3] ?? null];
   if (v) y.push(1);
   r[id] = y;
-  all[quizUi.bank] = r;
+  all[bankCfg().id] = r;
   savePrefs({ quiz: all });   // savePrefs 會觸發重畫
 }
 
@@ -308,6 +313,21 @@ function openWrongPicker() {
     <div class="sub" style="margin-bottom:10px">共 ${ids.length} 題，照題庫順序排；答對的會移出錯題本。</div>
     ${numGrid(ids, 'quiz-from', -1, true)}
     <div class="actions"><button class="btn ghost" data-action="close-sheet">取消</button></div>`);
+}
+
+function openBanks() {
+  const h = hiddenSet();
+  const rows = BANKS.map(b => {
+    const off = h.has(b.id);
+    const n = banks[b.id] ? banks[b.id].questions.length : '';
+    return `<div class="ev"><div class="main"><div class="title">${esc(b.short)}</div>
+      <div class="meta">${n} 題 · ${off ? '已拿掉' : '顯示中'}</div></div>
+      <button class="btn small ${off ? 'primary' : 'ghost'}" data-action="quiz-bank-toggle" data-id="${b.id}">${off ? '＋ 加回來' : '－ 拿掉'}</button></div>`;
+  }).join('');
+  ctx.openSheet(`<h2>管理題庫</h2>
+    <div class="sub" style="margin-bottom:10px">拿掉的題庫只是不顯示，作答紀錄和錯題本都會保留，隨時可以加回來。至少要留一個。</div>
+    ${rows}
+    <div class="actions"><button class="btn ghost" data-action="close-sheet">完成</button></div>`);
 }
 
 function openJump() {
@@ -371,6 +391,19 @@ export const quizActions = {
     ctx.render();
   },
   'quiz-group': el => { const g = groupOf(el.dataset.id); start(bank().questions.filter(q => q.g === g.id).map(q => q.id), g.name, 'practice', +el.dataset.start || 0); },
+  'quiz-banks': openBanks,
+  'quiz-bank-toggle': el => {
+    const h = hiddenSet(), id = el.dataset.id;
+    if (h.has(id)) h.delete(id);
+    else {
+      if (BANKS.length - h.size <= 1) { ctx.toast('至少要留一個題庫'); return; }
+      h.add(id);
+    }
+    savePrefs({ quizHidden: [...h] });
+    if (h.has(quizUi.bank)) { quizUi.bank = shownBanks()[0].id; try { localStorage.setItem(BANK_KEY, quizUi.bank); } catch {} }
+    openBanks();
+    ctx.render();
+  },
   'quiz-pickq': el => openPicker(el.dataset.id),
   'quiz-from': el => {
     ctx.closeSheet();
@@ -410,7 +443,7 @@ export const quizActions = {
   'quiz-reset': () => {
     if (!confirm('清除這個題庫的所有作答紀錄（含錯題本）？')) return;
     const all = { ...(store.prefs.quiz || {}) };
-    delete all[quizUi.bank];
+    delete all[bankCfg().id];
     savePrefs({ quiz: all });
     ctx.toast('已清除');
   },
