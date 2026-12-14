@@ -297,6 +297,9 @@ function setPrefs(p, keys) {
   emit();
 }
 let pendingPrefs = {};
+// 設定裡關掉的功能（prefs.hiddenTabs）：只是藏起來，資料都還在
+export const tabOn = tab => !(store.prefs.hiddenTabs || []).includes(tab);
+
 export function savePrefs(patch) {
   const keys = [...Object.keys(patch), 'updatedAt'];
   setPrefs({ ...store.prefs, ...patch, updatedAt: Date.now() }, keys);

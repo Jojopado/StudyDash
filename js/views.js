@@ -10,7 +10,7 @@ import { homeProgressCard } from './progress.js';
 import { homeFitCard, homeHabitCard } from './fit.js';
 import { homeGoalCard } from './goals.js';
 import { homeRemindCard } from './remind.js';
-import { saveTodo } from './store.js';
+import { saveTodo, tabOn } from './store.js';
 import { handle, onDrop, between } from './drag.js';
 
 // 畫面狀態（不存檔）
@@ -162,22 +162,21 @@ export function renderHome(s) {
     <div class="sub">${d.getFullYear()} 年</div>
     <h1>${d.getMonth() + 1} 月 ${d.getDate()} 日 星期${WEEKDAYS[d.getDay()]}</h1>
   </div></div>
-  <a href="#money" class="quote-mini">${funds != null ? `💳 目前資金 ${funds < 0 ? '−' : ''}$${Math.abs(funds).toLocaleString()} · ` : ''}💰 這個月花了 $${spent.toLocaleString()}${s.prefs.moneyBudget ? ` · 預算還剩 $${Math.max(0, s.prefs.moneyBudget - spent).toLocaleString()}` : ''} ›</a>
-  ${homeRemindCard()}
-  ${homeGoalCard()}
-  ${homeMemoCard()}
+  ${tabOn('money') ? `<a href="#money" class="quote-mini">${funds != null ? `💳 目前資金 ${funds < 0 ? '−' : ''}$${Math.abs(funds).toLocaleString()} · ` : ''}💰 這個月花了 $${spent.toLocaleString()}${s.prefs.moneyBudget ? ` · 預算還剩 $${Math.max(0, s.prefs.moneyBudget - spent).toLocaleString()}` : ''} ›</a>` : ''}
+  ${tabOn('remind') ? homeRemindCard() : ''}
+  ${tabOn('goals') ? homeGoalCard() : ''}
+  ${tabOn('memo') ? homeMemoCard() : ''}
   <div class="grid two">
     <section class="card"><h2>☀️ 今天</h2>${classes.map(classRow).join('')}${
       todays.length || !classes.length ? list(todays, { showDate: false }, classes.length ? '' : '今天沒有安排') : ''}</section>
     <section class="card"><h2>⏳ 倒數</h2>${list(deadlines, { showCountdown: true }, '沒有待完成的考試／報告／作業 🎉')}</section>
-    <section class="card"><h2>✅ 待辦 <a href="#todo" class="sub" style="font-weight:400">（${todos.length} 件）全部 ›</a></h2>${
-      todos.length ? todos.slice(0, 6).map(x => todoRow(x)).join('') : '<div class="empty">沒有待辦事項</div>'}</section>
-    <section class="card"><h2>🗓️ 接下來 7 天</h2>${list(week, {}, '這週沒有其他事')}</section>
-    ${homeHabitCard()}
-    ${homeFitCard()}
-    ${homeProgressCard()}
-    <section class="card log"><h2>📒 今天讀了什麼 <a href="#study" class="sub" style="font-weight:400">共 ${fmtMin(minutesOn(t))} · 7 天 ${fmtMin(weekMinutes())} ›</a></h2>${
-      logRows(dayLog(s, t)) || '<div class="empty">今天還沒有讀書紀錄，到「讀書」點科目開始計時吧</div>'}</section>
+    ${tabOn('todo') ? `<section class="card"><h2>✅ 待辦 <a href="#todo" class="sub" style="font-weight:400">（${todos.length} 件）全部 ›</a></h2>${
+      todos.length ? todos.slice(0, 6).map(x => todoRow(x)).join('') : '<div class="empty">沒有待辦事項</div>'}</section>` : ''}
+    ${tabOn('calendar') ? `<section class="card"><h2>🗓️ 接下來 7 天</h2>${list(week, {}, '這週沒有其他事')}</section>` : ''}
+    ${tabOn('fit') ? homeHabitCard() + homeFitCard() : ''}
+    ${tabOn('progress') ? homeProgressCard() : ''}
+    ${tabOn('study') ? `<section class="card log"><h2>📒 今天讀了什麼 <a href="#study" class="sub" style="font-weight:400">共 ${fmtMin(minutesOn(t))} · 7 天 ${fmtMin(weekMinutes())} ›</a></h2>${
+      logRows(dayLog(s, t)) || '<div class="empty">今天還沒有讀書紀錄，到「讀書」點科目開始計時吧</div>'}</section>` : ''}
   </div>`;
 }
 
@@ -644,6 +643,28 @@ export function tickWorkView() {
 }
 
 // ---------- 設定 ----------
+// 🧩 顯示哪些功能：清單從側邊欄讀（首頁、設定一定要有，不列出來）
+function tabsCard(s) {
+  const hid = s.prefs.hiddenTabs || [];
+  const groups = [];
+  for (const el of document.querySelectorAll('#nav > a:not(.nav-more), #nav > .nav-group')) {
+    if (el.classList.contains('nav-group')) { groups.push({ name: el.textContent, items: [] }); continue; }
+    const t = el.dataset.tab;
+    if (t === 'home' || t === 'settings' || !groups.length) continue;
+    groups[groups.length - 1].items.push({ t, ico: el.querySelector('.ico')?.textContent || '', name: el.querySelector('span:last-child')?.textContent || t });
+  }
+  return `<section class="card"><div class="row" style="margin-bottom:6px"><h2 style="margin:0">🧩 顯示哪些功能</h2><span class="spacer"></span>
+    ${hid.length ? `<button class="btn small" data-action="tabs-all-on">全部打開</button>` : ''}</div>
+    <div class="sub" style="margin-bottom:8px">點一下開／關。關掉只是藏起來，資料不會刪，之後打開就回來了。</div>
+    ${groups.map(g => `<div class="tab-group">${esc(g.name)}</div><div class="tab-toggles">${g.items.map(x => {
+      const on = !hid.includes(x.t);
+      return `<button type="button" class="tab-toggle${on ? ' on' : ''}" data-action="toggle-tab" data-tab="${x.t}" aria-pressed="${on}">
+        <span class="ico">${esc(x.ico)}</span><span>${esc(x.name)}</span><span class="tt-mark">${on ? '開' : '關'}</span></button>`;
+    }).join('')}</div>`).join('')}
+    <div class="sub" style="margin-top:8px">首頁和設定不能關。</div>
+  </section>`;
+}
+
 export function renderSettings(s) {
   S = s;
   let sync;
@@ -673,6 +694,7 @@ export function renderSettings(s) {
         <div class="main"><div class="title">${esc(c.name)}</div><div class="meta">${fmtSlotTimes(c.slots) || '還沒填上課時間'}${c.room ? ` · ${esc(c.room)}` : ''}</div></div></div>`).join('')
         : '<div class="empty">還沒有課程。可以一門一門新增，或用「加入檔案」匯入課表 JSON。</div>'}
     </section>
+    ${tabsCard(s)}
     <section class="card"><h2>🎨 背景顏色</h2>
       <div class="colors bg-colors">${BG_PRESETS.map(c => `<button type="button" data-action="pick-bg" data-color="${c}" class="${c === (s.prefs.bg || BG_PRESETS[0]) ? 'on' : ''}" style="background:${c}" aria-label="${c}"></button>`).join('')}</div>
       <div class="row" style="margin-top:10px">

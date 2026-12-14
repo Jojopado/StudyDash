@@ -1,6 +1,6 @@
 // 手機主畫面（#apps）：像 iPhone 一樣，每個分頁是一個 App 圖示。
 // 圖示清單從 #nav 讀（跟電腦版側邊欄同一份），所以加新分頁時只要改 index.html。
-import { store } from './store.js';
+import { store, tabOn } from './store.js';
 import { DEADLINE_TYPES, WEEKDAYS, today, daysUntil, byDateTime, esc } from './util.js';
 import { homeRemindCard } from './remind.js';
 import { timer } from './timer.js';
@@ -18,7 +18,7 @@ const DOCK = ['home', 'todo', 'study', 'money'];
 
 function apps() {
   const groups = [];
-  for (const el of document.querySelectorAll('#nav > a:not(.nav-more), #nav > .nav-group')) {
+  for (const el of document.querySelectorAll('#nav > a:not(.nav-more):not(.tab-off), #nav > .nav-group')) {
     if (el.classList.contains('nav-group')) { groups.push({ name: el.textContent, items: [] }); continue; }
     const tab = el.dataset.tab;
     const app = { tab, ico: el.querySelector('.ico')?.textContent || '', name: LABEL[tab] || el.querySelector('span:last-child')?.textContent || tab };
@@ -74,7 +74,7 @@ function widgets() {
       ${next ? `<div class="sb-big">${n ? `${n}<small> 天</small>` : '今天'}</div><div class="sb-ev">${esc(next.title)}</div>`
     : '<div class="sb-ev" style="margin-top:12px">沒有考試／報告／作業 🎉</div>'}
     </a>
-  </div>${homeRemindCard()}`;
+  </div>${tabOn('remind') ? homeRemindCard() : ''}`;
 }
 
 export function renderSpringboard() {

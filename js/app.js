@@ -1,7 +1,7 @@
 import {
   store, subscribe, initStore, newId, saveEvent, deleteEvent, saveTodo, deleteTodo, savePrefs,
   saveCourse, deleteCourse, saveSession, deleteSession,
-  exportData, importData, mergeData, login, signup, logout, resetPassword,
+  exportData, importData, mergeData, login, signup, logout, resetPassword, tabOn,
 } from './store.js';
 import { TYPES, TOPIC_COLORS, BG_PRESETS, isLight, today, addDays, ymd, esc } from './util.js';
 import {
@@ -50,11 +50,27 @@ function applyBg() {
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', bg);
 }
 
+// 把設定裡關掉的分頁從側邊欄藏起來（手機主畫面、「更多」都從側邊欄讀，所以一起消失）
+function applyTabs() {
+  let head = null, any = false;
+  const close = () => { if (head) head.classList.toggle('tab-off', !any); };
+  for (const el of document.querySelectorAll('#nav > a, #nav > .nav-group')) {
+    if (el.classList.contains('nav-group')) { close(); head = el; any = false; continue; }
+    const t = el.dataset.tab;
+    if (t === 'more' || t === 'settings') continue;
+    const on = t === 'home' || tabOn(t);
+    el.classList.toggle('tab-off', !on);
+    if (on) any = true;
+  }
+  close();
+}
+
 let renderLater = false;
 function render() {
   // 拖曳中先不重畫（不然拖著的那列會被換掉），放開後再畫
   if (isDragging()) { renderLater = true; return; }
   applyBg();
+  applyTabs();
   const r = route();
   // 重畫時保留正在輸入的欄位（例如另一台裝置同步進來時）
   const active = document.activeElement;
@@ -340,7 +356,7 @@ function saveTags(list) {
 // ---------- 手機的「更多」 ----------
 function openMoreSheet() {
   // 跟電腦版側邊欄同樣的分類
-  const groups = [...document.querySelectorAll('#nav > a:not(.nav-more), #nav > .nav-group')]
+  const groups = [...document.querySelectorAll('#nav > a:not(.nav-more):not(.tab-off), #nav > .nav-group')]
     .reduce((acc, el) => {
       if (el.classList.contains('nav-group')) acc.push({ name: el.textContent, items: [] });
       else if (el.dataset.tab === 'home') return acc;
@@ -349,7 +365,7 @@ function openMoreSheet() {
     }, Object.assign([], { tail: [] }));
   const tile = (a) => `<a class="more-tile${a.dataset.tab === route() ? ' active' : ''}" href="${a.getAttribute('href')}">${a.innerHTML}</a>`;
   openSheet(`<h2>更多</h2>
-    ${groups.map((g) => `<div class="more-group">${g.name}</div><div class="more-grid">${g.items.map(tile).join('')}</div>`).join('')}
+    ${groups.filter(g => g.items.length).map((g) => `<div class="more-group">${g.name}</div><div class="more-grid">${g.items.map(tile).join('')}</div>`).join('')}
     <div class="more-grid more-tail">${groups.tail.map(tile).join('')}</div>`, { kind: 'more' });
 }
 
@@ -544,6 +560,13 @@ const actions = {
     sheet.querySelector('#steps').innerHTML = stepsHtml(sheetCtx.data.steps);
   },
   'pick-bg': el => savePrefs({ bg: el.dataset.color }),
+  'toggle-tab': el => {
+    const hid = new Set(store.prefs.hiddenTabs || []);
+    const t = el.dataset.tab;
+    if (hid.has(t)) hid.delete(t); else hid.add(t);
+    savePrefs({ hiddenTabs: [...hid] });
+  },
+  'tabs-all-on': () => savePrefs({ hiddenTabs: [] }),
 
   'study-go': el => startStudy(el.dataset.subj),
   'study-stop': () => { stopStudy(); render(); },
