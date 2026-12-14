@@ -19,6 +19,7 @@ import { renderFit, initFit, fitActions, fitForms } from './fit.js';
 import { renderGoals, initGoals, goalsActions, goalsForms } from './goals.js';
 import { renderRemind, initRemind, remindActions, remindForms } from './remind.js';
 import { renderRussian, initRussian, russianActions } from './russian.js';
+import { renderEnglish, initEnglish, englishActions, englishKey, englishTick } from './english.js';
 import { renderSpringboard } from './springboard.js';
 import { isDragging } from './drag.js';
 
@@ -32,11 +33,11 @@ const dockEl = $('#dock');
 
 const ROUTES = {
   home: renderHome, calendar: renderCalendar, todo: renderTodo, study: renderStudy, cards: renderCards, money: renderMoney, memo: renderMemo, docs: renderDocs, quiz: renderQuiz, progress: renderProgress, fit: renderFit,
-  goals: renderGoals, remind: renderRemind, russian: renderRussian, settings: renderSettings, apps: renderSpringboard,
+  goals: renderGoals, remind: renderRemind, russian: renderRussian, english: renderEnglish, settings: renderSettings, apps: renderSpringboard,
 };
 // 手機底部放不下的，收在「更多」裡（電腦版側邊欄全部列出）
-const MORE = ['goals', 'memo', 'progress', 'docs', 'quiz', 'russian', 'remind', 'fit', 'settings'];
-const NO_FAB = ['apps', 'settings', 'goals', 'remind', 'money', 'cards', 'memo', 'docs', 'quiz', 'progress', 'fit', 'russian'];
+const MORE = ['goals', 'memo', 'progress', 'docs', 'quiz', 'english', 'russian', 'remind', 'fit', 'settings'];
+const NO_FAB = ['apps', 'settings', 'goals', 'remind', 'money', 'cards', 'memo', 'docs', 'quiz', 'progress', 'fit', 'russian', 'english'];
 // 手機像 iPhone 主畫面：沒指定分頁時先到 #apps，每個分頁是一個 App
 const isPhone = () => !matchMedia('(min-width: 900px)').matches;
 const route = () => (location.hash.slice(1) in ROUTES ? location.hash.slice(1) : isPhone() ? 'apps' : 'home');
@@ -457,6 +458,7 @@ function timerTick() {
 }
 setInterval(timerTick, 1000);
 setInterval(quizTick, 1000);
+setInterval(englishTick, 1000);
 
 const fmtSpent = ms => { const m = Math.floor(ms / 60000); return m >= 60 ? `${Math.floor(m / 60)} 小時 ${m % 60} 分` : `${m} 分`; };
 
@@ -649,7 +651,7 @@ const actions = {
   logout: async () => { if (confirm('確定登出？登出後這台裝置看不到雲端資料。')) { await logout(); toast('已登出'); } },
 };
 
-Object.assign(actions, goalsActions, moneyActions, cardActions, memoActions, docActions, quizActions, progressActions, fitActions, remindActions, russianActions);
+Object.assign(actions, goalsActions, moneyActions, cardActions, memoActions, docActions, quizActions, progressActions, fitActions, remindActions, russianActions, englishActions);
 const moduleForms = { ...moneyForms, ...cardForms, ...memoForms, ...docForms, ...progressForms, ...fitForms, ...goalsForms, ...remindForms };
 
 document.addEventListener('click', ev => {
@@ -815,7 +817,7 @@ document.addEventListener('change', async ev => {
 document.addEventListener('keydown', ev => {
   if (ev.key === 'Escape' && !backdrop.hidden) { closeSheet(); return; }
   if (memoKey(ev)) { ev.preventDefault(); return; }
-  if (backdrop.hidden && (cardsKey(ev) || quizKey(ev))) ev.preventDefault();
+  if (backdrop.hidden && (cardsKey(ev) || quizKey(ev) || englishKey(ev))) ev.preventDefault();
 });
 
 // ---------- 啟動 ----------
@@ -842,6 +844,7 @@ initStore();
 initGoals({ openSheet, closeSheet, toast, render });
 initRemind({ openSheet, closeSheet, toast, render });
 initRussian({ openSheet, closeSheet, toast, render });
+initEnglish({ openSheet, closeSheet, toast, render });
 initMoney({ openSheet, closeSheet, toast, render, sheetData: () => sheetCtx?.data || null });
 initCards({ openSheet, closeSheet, toast, render, sheetData: () => sheetCtx?.data || null });
 initMemo({ openSheet, closeSheet, toast, render, sheetData: () => sheetCtx?.data || null });

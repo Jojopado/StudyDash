@@ -17,7 +17,8 @@ export function hasVoice(lang = 'ru-RU') {
 export function say(text, { lang = 'ru-RU', slow = false, queue = false } = {}) {
   if (!('speechSynthesis' in window)) return false;
   if (!queue) speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(plain(text));
+  // 撇號只有俄文資料拿來標重音；英文的 don't、company's 要留著
+  const u = new SpeechSynthesisUtterance(lang.startsWith('ru') ? plain(text) : String(text));
   u.lang = lang;
   const v = voices.find(x => x.lang.replace('_', '-') === lang) || voices.find(x => x.lang.toLowerCase().startsWith(lang.slice(0, 2)));
   if (v) u.voice = v;
