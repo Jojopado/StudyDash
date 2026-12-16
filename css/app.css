@@ -1182,3 +1182,18 @@ body.focusing { overflow: hidden; }
 .en-score small { font-size: 20px; color: var(--muted); }
 .en-hist { gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .en-hist:last-child { border-bottom: 0; }
+
+/* 劇本 */
+.sc-read { line-height: 1.85; max-width: 760px; }
+.sc-read p { margin: 0 0 .7em; }
+.sc-line b { margin-right: .6em; }
+.sc-act { color: var(--muted); }
+.sc-h { font-size: 1.2em; margin: 1.5em 0 .6em; padding-top: .8em; border-top: 1px solid var(--line); }
+.sc-read > .sc-h:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.sc-sub { font-size: 1.05em; margin: 1.4em 0 .5em; }
+.sc-quote { margin: 0 0 1em; padding: .7em .9em .1em; background: var(--card2); border-left: 3px solid var(--accent); border-radius: 0 10px 10px 0; }
+.sc-shot { margin: 0 0 1em; padding: .7em .9em; border: 1px solid var(--line); border-radius: 10px; background: var(--card2); }
+.sc-shot span { display: block; font-size: .78em; font-weight: 700; color: var(--accent); margin-bottom: .2em; }
+.sc-li { padding-left: .6em; }
+.sc-table .md-table table { min-width: 0; width: 100%; font-size: .85em; }
+.sc-table .md-table th { white-space: normal; }

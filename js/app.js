@@ -20,6 +20,7 @@ import { renderGoals, initGoals, goalsActions, goalsForms } from './goals.js';
 import { renderRemind, initRemind, remindActions, remindForms } from './remind.js';
 import { renderRussian, initRussian, russianActions } from './russian.js';
 import { renderEnglish, initEnglish, englishActions, englishKey, englishTick } from './english.js';
+import { renderScript, initScript, scriptActions } from './script.js';
 import { renderSpringboard } from './springboard.js';
 import { isDragging } from './drag.js';
 
@@ -33,11 +34,11 @@ const dockEl = $('#dock');
 
 const ROUTES = {
   home: renderHome, calendar: renderCalendar, todo: renderTodo, study: renderStudy, cards: renderCards, money: renderMoney, memo: renderMemo, docs: renderDocs, quiz: renderQuiz, progress: renderProgress, fit: renderFit,
-  goals: renderGoals, remind: renderRemind, russian: renderRussian, english: renderEnglish, settings: renderSettings, apps: renderSpringboard,
+  goals: renderGoals, remind: renderRemind, russian: renderRussian, english: renderEnglish, script: renderScript, settings: renderSettings, apps: renderSpringboard,
 };
 // 手機底部放不下的，收在「更多」裡（電腦版側邊欄全部列出）
-const MORE = ['goals', 'memo', 'progress', 'docs', 'quiz', 'english', 'russian', 'remind', 'fit', 'settings'];
-const NO_FAB = ['apps', 'settings', 'goals', 'remind', 'money', 'cards', 'memo', 'docs', 'quiz', 'progress', 'fit', 'russian', 'english'];
+const MORE = ['goals', 'memo', 'progress', 'docs', 'quiz', 'english', 'russian', 'script', 'remind', 'fit', 'settings'];
+const NO_FAB = ['apps', 'settings', 'goals', 'remind', 'money', 'cards', 'memo', 'docs', 'quiz', 'progress', 'fit', 'russian', 'english', 'script'];
 // 手機像 iPhone 主畫面：沒指定分頁時先到 #apps，每個分頁是一個 App
 const isPhone = () => !matchMedia('(min-width: 900px)').matches;
 const route = () => (location.hash.slice(1) in ROUTES ? location.hash.slice(1) : isPhone() ? 'apps' : 'home');
@@ -651,7 +652,7 @@ const actions = {
   logout: async () => { if (confirm('確定登出？登出後這台裝置看不到雲端資料。')) { await logout(); toast('已登出'); } },
 };
 
-Object.assign(actions, goalsActions, moneyActions, cardActions, memoActions, docActions, quizActions, progressActions, fitActions, remindActions, russianActions, englishActions);
+Object.assign(actions, goalsActions, moneyActions, cardActions, memoActions, docActions, quizActions, progressActions, fitActions, remindActions, russianActions, englishActions, scriptActions);
 const moduleForms = { ...moneyForms, ...cardForms, ...memoForms, ...docForms, ...progressForms, ...fitForms, ...goalsForms, ...remindForms };
 
 document.addEventListener('click', ev => {
@@ -845,6 +846,7 @@ initGoals({ openSheet, closeSheet, toast, render });
 initRemind({ openSheet, closeSheet, toast, render });
 initRussian({ openSheet, closeSheet, toast, render });
 initEnglish({ openSheet, closeSheet, toast, render });
+initScript({ toast, render });
 initMoney({ openSheet, closeSheet, toast, render, sheetData: () => sheetCtx?.data || null });
 initCards({ openSheet, closeSheet, toast, render, sheetData: () => sheetCtx?.data || null });
 initMemo({ openSheet, closeSheet, toast, render, sheetData: () => sheetCtx?.data || null });
