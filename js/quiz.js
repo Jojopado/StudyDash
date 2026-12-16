@@ -46,6 +46,8 @@ function load() {
 }
 
 const bank = () => banks[bankCfg().id];
+// 模擬考出題範圍：題庫 JSON 有 examGroups 就只抽那幾組，沒有就全部
+const examQs = () => { const b = bank(), g = b.examGroups; return g ? b.questions.filter(q => g.includes(q.g)) : b.questions; };
 const qById = id => bank()?.questions.find(q => q.id === id);
 const groupOf = id => bank()?.groups.find(g => g.id === id);
 const rec = () => (store.prefs.quiz || {})[bankCfg().id] || {};
@@ -129,7 +131,7 @@ function homeView() {
         <span class="quiz-split"><button class="btn" data-action="quiz-wrong" ${s.wrong ? '' : 'disabled'}>🔁 錯題本</button><button class="btn" data-action="quiz-wrong-pick" title="選從第幾題開始" ${s.wrong ? '' : 'disabled'}>＃</button></span>
         <button class="btn" data-action="quiz-exam">📝 模擬考 ${EXAM_SIZE} 題</button>
       </div>
-      <div class="sub" style="margin-top:10px">練習：選完馬上看對錯和解析。模擬考：${EXAM_SIZE} 題、${bankCfg().mins} 分鐘，交卷後才看答案。答錯的題目會進錯題本：到「✏️ 錯題訂正」一題一題看解析訂正，再重做，答對就移出。</div>
+      <div class="sub" style="margin-top:10px">練習：選完馬上看對錯和解析。模擬考：${EXAM_SIZE} 題、${bankCfg().mins} 分鐘${b.examGroups ? `（只從前 ${b.examGroups.length} 組、共 ${examQs().length} 題裡抽）` : ''}，交卷後才看答案。答錯的題目會進錯題本：到「✏️ 錯題訂正」一題一題看解析訂正，再重做，答對就移出。</div>
     </section>
     <h2 class="quiz-h2">題組</h2>
     <section class="card">${groups}</section>
@@ -384,7 +386,7 @@ export const quizActions = {
   'quiz-random': () => start(shuffle(bank().questions.map(q => q.id)), '隨機練習'),
   'quiz-new': () => { const r = rec(); start(shuffle(bank().questions.filter(q => !r[q.id]).map(q => q.id)), '沒做過的題目'); },
   'quiz-wrong': () => { const r = rec(); start(shuffle(bank().questions.filter(q => isWrong(r[q.id])).map(q => q.id)), '錯題本'); },
-  'quiz-exam': () => start(shuffle(bank().questions.map(q => q.id)).slice(0, bankCfg().exam), '模擬考', 'exam'),
+  'quiz-exam': () => start(shuffle(examQs().map(q => q.id)).slice(0, bankCfg().exam), '模擬考', 'exam'),
   'quiz-bank': el => {
     quizUi.bank = el.dataset.id;
     try { localStorage.setItem(BANK_KEY, quizUi.bank); } catch {}
