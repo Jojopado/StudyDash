@@ -577,6 +577,30 @@ input.money-date { width: auto; padding: 4px 8px; }
 .quiz-ex.bad { border-left-color: var(--danger); }
 .quiz-ex b { display: block; margin-bottom: 4px; }
 .quiz-ex div { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* 題組下拉：每 25 題一小組 */
+.quiz-toggle { font: inherit; color: inherit; text-align: left; background: none; border: 0; padding: 0; cursor: pointer; }
+.quiz-toggle:hover .title { color: var(--accent); }
+.quiz-caret { display: inline-block; width: 1em; color: var(--muted); }
+.quiz-sets { margin: 0 0 10px 8px; padding-left: 14px; border-left: 2px solid var(--line); }
+.quiz-set { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+.quiz-set + .quiz-set { border-top: 1px solid var(--line); }
+.quiz-set .main { flex: 1; min-width: 0; }
+.quiz-set .meta { color: var(--muted); font-size: 12px; }
+.quiz-set .progress > div { background: var(--accent); }
+.quiz-done { color: var(--ok); font-weight: 700; }
+/* 題目在左、解答在右（窄螢幕改成上下） */
+.quiz-wait { display: none; }
+.quiz-drop { font: inherit; font-weight: 600; color: inherit; width: 100%; text-align: left; margin-top: 12px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--card2); cursor: pointer; }
+.quiz-drop:hover { border-color: var(--accent); }
+@media (min-width: 1000px) {
+  .quiz-card.quiz-2col { max-width: 1100px; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 20px; align-items: start; }
+  .quiz-2col > .quiz-ex, .quiz-2col > div > .quiz-ex:first-child, .quiz-2col .quiz-drop { margin-top: 4px; }
+  .quiz-wait { display: flex; align-items: center; justify-content: center; align-self: stretch; min-height: 120px; padding: 12px; text-align: center; color: var(--muted); font-size: 14px; border: 1px dashed var(--line); border-radius: 10px; }
+}
+@media (max-width: 600px) {
+  .quiz-group, .quiz-set { flex-wrap: wrap; }
+  .quiz-group > .main, .quiz-set > .main { flex-basis: 100%; }
+}
 
 /* ---------- 隨手記 ---------- */
 .memo-layout { display: grid; gap: 14px; }

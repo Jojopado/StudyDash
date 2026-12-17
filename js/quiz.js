@@ -26,7 +26,10 @@ let loading = null;
 
 export const quizUi = {
   bank: (() => { try { return localStorage.getItem(BANK_KEY) || 'iot'; } catch { return 'iot'; } })(),
-  mode: null,           // null | 'practice' | 'exam' | 'result' | 'fix'
+  mode: null,           // null | 'practice' | 'exam' | 'result' | 'fix' | 'read'
+  set: null,            // 正在做／看的那一小組 { gid, k }（題組每 25 題切一組）
+  openG: {},            // 題組展開狀態：題庫/題組 -> true/false（沒按過就只展開做到一半的那個）
+  reveal: new Set(),    // 對照看：哪幾題的解答打開了
   from: null,           // 'fix'：從錯題訂正開始的，結束後回錯題訂正
   fixTab: 'todo',       // 錯題訂正：'todo' 待訂正 | 'done' 已訂正、待重做
   title: '',
@@ -58,6 +61,18 @@ function shuffle(a) {
   return a;
 }
 
+// 題組太長：每 25 題切一小組；最後剩不到 8 題就併進前一組
+const SET = 25, TAIL = 8;
+const groupQs = gid => bank().questions.filter(q => q.g === gid);
+function setsOf(gid) {
+  const qs = groupQs(gid), out = [];
+  for (let i = 0; i < qs.length; i += SET) out.push(qs.slice(i, i + SET));
+  if (out.length > 1 && out[out.length - 1].length < TAIL) { const t = out.pop(); out[out.length - 1].push(...t); }
+  return out;
+}
+const setLabel = set => `第 ${set[0].n}–${set[set.length - 1].n} 題`;
+const setTitle = (gid, k) => { const sets = setsOf(gid); return sets.length > 1 ? `${groupOf(gid).name} · ${setLabel(sets[k])}` : groupOf(gid).name; };
+
 const isFixed = r => isWrong(r) && r[4] === 1;
 
 function record(results) { // results: [{id, ok, p}]
@@ -77,6 +92,7 @@ export function renderQuiz() {
   if (quizUi.mode === 'practice' || quizUi.mode === 'exam') return questionView();
   if (quizUi.mode === 'result') return resultView();
   if (quizUi.mode === 'fix') return fixView();
+  if (quizUi.mode === 'read' && quizUi.set) return readView();
   return homeView();
 }
 
@@ -92,24 +108,44 @@ function stats(ids) {
   return { done, ok, wrong, total: ids.length };
 }
 
+const openKey = gid => `${bankCfg().id}/${gid}`;
+const isOpen = (gid, half) => quizUi.openG[openKey(gid)] ?? half?.id === gid;
+
 function homeView() {
   const b = bank();
   const ids = b.questions.map(q => q.id);
   const s = stats(ids);
   const pct = s.done ? Math.round(s.ok / s.done * 100) : 0;
   const r = rec();
+  const half = b.groups.find(g => { const x = stats(groupQs(g.id).map(q => q.id)); return x.done && x.done < x.total; });
+  const meter = x => `<div class="progress thin"><div style="width:${Math.round(x.done / x.total * 100)}%"></div></div>`;
+  const counts = x => `做過 ${x.done}${x.wrong ? ` · <b class="quiz-bad">錯 ${x.wrong}</b>` : ''}`;
   const groups = b.groups.map(g => {
-    const gq = b.questions.filter(q => q.g === g.id);
+    const gq = groupQs(g.id);
     const gs = stats(gq.map(q => q.id));
     const resume = gs.done && gs.done < gs.total ? gq.findIndex(q => !r[q.id]) : -1;
+    const sets = setsOf(g.id), multi = sets.length > 1;
+    const open = multi && isOpen(g.id, half);
+    const rows = open ? `<div class="quiz-sets">${sets.map((set, k) => {
+      const x = stats(set.map(q => q.id));
+      const at = x.done && x.done < x.total ? set.findIndex(q => !r[q.id]) : 0;
+      return `<div class="quiz-set">
+        <div class="main"><div class="title">${setLabel(set)}${x.done === x.total ? ' <span class="quiz-done">✓</span>' : ''}</div>
+          <div class="meta">${set.length} 題 · ${counts(x)}</div>${meter(x)}</div>
+        <div class="row quiz-group-btns">
+          <button class="btn small ghost" data-action="quiz-read" data-id="${g.id}" data-k="${k}" title="題目在左、解答在右，不計分">📖 對照看</button>
+          <button class="btn small ${at ? 'primary' : ''}" data-action="quiz-set" data-id="${g.id}" data-k="${k}" data-start="${at}">${at ? `▶ 繼續第 ${set[at].n} 題` : x.done ? '↻ 再做一次' : '▶ 開始'}</button></div></div>`;
+    }).join('')}</div>` : '';
+    const name = `${esc(g.name)}${g.ref ? ' <span class="badge" title="原卷沒有附答案，答案是講義推定的參考答案">參考答案</span>' : ''}`;
+    const main = `<div class="title">${multi ? `<span class="quiz-caret">${open ? '▾' : '▸'}</span> ` : ''}${name}</div>
+        <div class="meta">${g.count} 題${multi ? `，分 ${sets.length} 組` : ''} · ${counts(gs)}</div>${meter(gs)}`;
     return `<div class="ev quiz-group">
-      <div class="main"><div class="title">${esc(g.name)}${g.ref ? ' <span class="badge" title="原卷沒有附答案，答案是講義推定的參考答案">參考答案</span>' : ''}</div>
-        <div class="meta">${g.count} 題 · 做過 ${gs.done}${gs.wrong ? ` · <b class="quiz-bad">錯 ${gs.wrong}</b>` : ''}</div>
-        <div class="progress thin"><div style="width:${Math.round(gs.done / gs.total * 100)}%"></div></div></div>
+      ${multi ? `<button type="button" class="main quiz-toggle" data-action="quiz-toggle" data-id="${g.id}" data-open="${open ? 1 : ''}" aria-expanded="${open}">${main}</button>` : `<div class="main">${main}</div>`}
       <div class="row quiz-group-btns">
+        ${multi ? '' : `<button class="btn small ghost" data-action="quiz-read" data-id="${g.id}" data-k="0" title="題目在左、解答在右，不計分">📖 對照看</button>`}
         <button class="btn small ghost" data-action="quiz-pickq" data-id="${g.id}" title="選從第幾題開始">＃ 選題</button>
         ${resume >= 0 ? `<button class="btn small primary" data-action="quiz-group" data-id="${g.id}" data-start="${resume}" title="跳到第一題還沒做的">▶ 繼續第 ${gq[resume].n} 題</button>`
-          : `<button class="btn small" data-action="quiz-group" data-id="${g.id}">▶ 依序做</button>`}</div></div>`;
+          : `<button class="btn small" data-action="quiz-group" data-id="${g.id}">▶ 依序做</button>`}</div></div>${rows}`;
   }).join('');
   const EXAM_SIZE = bankCfg().exam;
   const cur = bankCfg().id;
@@ -162,10 +198,10 @@ function questionView() {
   return `${head}
     <div class="flash-progress"><div style="width:${Math.round((quizUi.idx + (shown ? 1 : 0)) / n * 100)}%"></div></div>
     <div class="sub quiz-pos"><button class="quiz-jump" data-action="quiz-jump" title="跳到別題">${quizUi.idx + 1} / ${n} ▾</button>${exam ? ` · 已作答 ${answered}` : ''} · ${esc(g?.name || '')} 第 ${q.n} 題</div>
-    <section class="card quiz-card">
-      <div class="quiz-q">${esc(q.q)}</div>
-      <div class="quiz-opts">${opts}</div>
-      ${shown ? `<div class="quiz-ex ${picked === q.a ? 'good' : 'bad'}"><b>${picked === q.a ? '答對了！' : `答錯了，${g?.ref ? '參考' : '正確'}答案是 ${L[q.a]}`}</b><div>${esc(q.e)}</div></div>` : ''}
+    <section class="card quiz-card ${exam ? '' : 'quiz-2col'}">
+      <div><div class="quiz-q">${esc(q.q)}</div>
+      <div class="quiz-opts">${opts}</div></div>
+      ${shown ? `<div class="quiz-ex ${picked === q.a ? 'good' : 'bad'}"><b>${picked === q.a ? '答對了！' : `答錯了，${g?.ref ? '參考' : '正確'}答案是 ${L[q.a]}`}</b><div>${esc(q.e)}</div></div>` : exam ? '' : '<div class="quiz-wait">選完答案，解答會出現在這裡</div>'}
     </section>
     <div class="flash-grade">
       ${exam ? `<button class="btn" data-action="quiz-step" data-dir="-1" ${quizUi.idx ? '' : 'disabled'}>‹ 上一題</button>
@@ -191,13 +227,14 @@ function resultView() {
   const all = exam ? qs.map((q, i) => ({ q, p: quizUi.answers[i] })) : [];
   const wrongList = all.filter(x => x.p !== x.q.a);
   const rightList = all.filter(x => x.p === x.q.a);
-  const reviewCard = ({ q, p }) => `<section class="card quiz-card">
-      <div class="sub">${esc(groupOf(q.g)?.name || '')} 第 ${q.n} 題</div>
+  const reviewCard = ({ q, p }) => `<section class="card quiz-card quiz-2col">
+      <div><div class="sub">${esc(groupOf(q.g)?.name || '')} 第 ${q.n} 題</div>
       <div class="quiz-q">${esc(q.q)}</div>
-      <div class="quiz-opts">${q.o.map((o, i) => (o ? `<div class="quiz-opt ${i === q.a ? 'ok' : i === p ? 'bad' : 'dim'}"><span class="quiz-l">${L[i]}</span><span class="quiz-t">${esc(o)}</span></div>` : '')).join('')}</div>
+      <div class="quiz-opts">${q.o.map((o, i) => (o ? `<div class="quiz-opt ${i === q.a ? 'ok' : i === p ? 'bad' : 'dim'}"><span class="quiz-l">${L[i]}</span><span class="quiz-t">${esc(o)}</span></div>` : '')).join('')}</div></div>
       <div class="quiz-ex ${p === q.a ? 'good' : 'bad'}"><b>${p === q.a ? `答對了！答案 ${L[q.a]}` : `${p == null ? '沒作答' : `你選 ${L[p]}`}，答案 ${L[q.a]}`}</b><div>${esc(q.e)}</div></div></section>`;
   const mins = Math.round((quizUi.endAt && exam ? Math.min(Date.now(), quizUi.endAt) : Date.now()) - quizUi.startAt) / 60000;
   const back = quizUi.from === 'fix' ? '回錯題訂正' : '回測驗';
+  const nextSet = quizUi.set && setsOf(quizUi.set.gid)[quizUi.set.k + 1];
   return `<div class="page-head"><div><button class="btn ghost small" data-action="quiz-exit">← ${back}</button><h1>${esc(quizUi.title)}</h1></div></div>
     <section class="card flash-done">
       <div style="font-size:44px">${score >= 70 ? '🎉' : '💪'}</div>
@@ -205,10 +242,34 @@ function resultView() {
       <div class="sub">${exam ? `用了 ${Math.max(1, Math.round(mins))} 分鐘` : ''}${score >= 70 ? ' · 及格線一般是 70 分' : ' · 一般及格線是 70 分，再加油'}</div>
       <div class="row wrap" style="justify-content:center;margin-top:14px">
         ${quizUi.from !== 'fix' && stats(bank().questions.map(q => q.id)).wrong ? '<button class="btn" data-action="quiz-fix">✏️ 去訂正錯題</button>' : ''}
-        <button class="btn primary" data-action="quiz-exit">${back}</button></div>
+        ${nextSet ? `<button class="btn" data-action="quiz-exit">${back}</button>
+        <button class="btn primary" data-action="quiz-set" data-id="${quizUi.set.gid}" data-k="${quizUi.set.k + 1}">下一組 ${setLabel(nextSet)} ›</button>`
+          : `<button class="btn primary" data-action="quiz-exit">${back}</button>`}</div>
     </section>
     ${wrongList.length ? `<h2 class="quiz-h2">答錯的 ${wrongList.length} 題</h2>${wrongList.map(reviewCard).join('')}` : ''}
     ${rightList.length ? `<h2 class="quiz-h2">答對的 ${rightList.length} 題（也看一下解析）</h2>${rightList.map(reviewCard).join('')}` : ''}`;
+}
+
+// 對照看：一組 25 題，題目在左、右邊下拉看解答；只是看，不記錄作答
+function readView() {
+  const { gid, k } = quizUi.set;
+  const sets = setsOf(gid), set = sets[k], g = groupOf(gid);
+  const allOpen = set.every(q => quizUi.reveal.has(q.id));
+  const step = (d, text) => sets[k + d] ? `<button class="btn" data-action="quiz-read" data-id="${gid}" data-k="${k + d}">${text(setLabel(sets[k + d]))}</button>` : '';
+  const cards = set.map(q => {
+    const on = quizUi.reveal.has(q.id);
+    return `<section class="card quiz-card quiz-2col">
+      <div><div class="quiz-q">${q.n}. ${esc(q.q)}</div>
+        <div class="quiz-opts">${q.o.map((o, i) => (o ? `<div class="quiz-opt ${on ? (i === q.a ? 'ok' : 'dim') : ''}"><span class="quiz-l">${L[i]}</span><span class="quiz-t">${esc(o)}</span></div>` : '')).join('')}</div></div>
+      <div><button type="button" class="quiz-drop" data-action="quiz-reveal" data-id="${q.id}" aria-expanded="${on}"><span>${on ? '▾' : '▸'}</span> ${on ? '收起解答' : '看解答'}</button>
+        ${on ? `<div class="quiz-ex"><b>${g.ref ? '參考答案' : '答案'} ${L[q.a]}</b><div>${esc(q.e)}</div></div>` : ''}</div></section>`;
+  }).join('');
+  return `<div class="page-head"><div><button class="btn ghost small" data-action="quiz-exit">← 返回測驗</button>
+      <h1>${esc(setTitle(gid, k))}</h1><div class="sub">對照看 · ${set.length} 題 · 不計分</div></div>
+      <div class="row"><button class="btn small" data-action="quiz-reveal-all" data-on="${allOpen ? '' : 1}">${allOpen ? '▸ 全部收起' : '▾ 全部展開'}</button>
+        <button class="btn small primary" data-action="quiz-set" data-id="${gid}" data-k="${k}">▶ 做這組</button></div></div>
+    ${cards}
+    <div class="row wrap" style="justify-content:center;margin:14px 0">${step(-1, t => `‹ ${t}`)}${step(1, t => `${t} ›`)}</div>`;
 }
 
 // 錯題訂正：待訂正＝看答案＋解析後按「訂正好了」；已訂正＝等著重做
@@ -224,15 +285,15 @@ function fixView() {
   const list = tab === 'done' ? done : todo;
   const card = (q, i) => {
     const x = r[q.id], p = x[3], g = groupOf(q.g);
-    return `<section class="card quiz-card">
-      <div class="sub">${i + 1}. ${esc(g?.name || '')} 第 ${q.n} 題 · 錯過 ${x[1]} 次</div>
+    return `<section class="card quiz-card quiz-2col">
+      <div><div class="sub">${i + 1}. ${esc(g?.name || '')} 第 ${q.n} 題 · 錯過 ${x[1]} 次</div>
       <div class="quiz-q">${esc(q.q)}</div>
-      <div class="quiz-opts">${q.o.map((o, k) => (o ? `<div class="quiz-opt ${k === q.a ? 'ok' : k === p ? 'bad' : 'dim'}"><span class="quiz-l">${L[k]}</span><span class="quiz-t">${esc(o)}</span>${k === q.a ? '<span class="quiz-mark">✓</span>' : k === p ? '<span class="quiz-mark">✕ 你選的</span>' : ''}</div>` : '')).join('')}</div>
-      <div class="quiz-ex bad"><b>${p != null ? `你選 ${L[p]}，` : ''}${g?.ref ? '參考' : '正確'}答案是 ${L[q.a]}</b><div>${esc(q.e)}</div></div>
+      <div class="quiz-opts">${q.o.map((o, k) => (o ? `<div class="quiz-opt ${k === q.a ? 'ok' : k === p ? 'bad' : 'dim'}"><span class="quiz-l">${L[k]}</span><span class="quiz-t">${esc(o)}</span>${k === q.a ? '<span class="quiz-mark">✓</span>' : k === p ? '<span class="quiz-mark">✕ 你選的</span>' : ''}</div>` : '')).join('')}</div></div>
+      <div><div class="quiz-ex bad"><b>${p != null ? `你選 ${L[p]}，` : ''}${g?.ref ? '參考' : '正確'}答案是 ${L[q.a]}</b><div>${esc(q.e)}</div></div>
       <div class="row" style="justify-content:flex-end;margin-top:10px">
         ${tab === 'todo' ? `<button class="btn primary" data-action="quiz-fix-mark" data-id="${q.id}">✓ 訂正好了</button>`
           : `<button class="btn small ghost" data-action="quiz-fix-unmark" data-id="${q.id}">↩ 還沒懂，放回待訂正</button>
-             <button class="btn small" data-action="quiz-fix-one" data-id="${q.id}">🔁 重做這題</button>`}</div></section>`;
+             <button class="btn small" data-action="quiz-fix-one" data-id="${q.id}">🔁 重做這題</button>`}</div></div></section>`;
   };
   const empty = tab === 'todo'
     ? `<section class="card flash-done"><div style="font-size:40px">${done.length ? '✅' : '🎉'}</div><h2>${done.length ? '全部訂正好了' : '沒有錯題'}</h2>
@@ -294,7 +355,7 @@ let picking = null; // { ids, title }：選題格子按下去要開始的那一�
 function openPicker(gid) {
   const g = groupOf(gid);
   const ids = bank().questions.filter(q => q.g === g.id).map(q => q.id);
-  picking = { ids, title: g.name };
+  picking = { ids, title: g.name, gid };
   const r = rec();
   const first = ids.findIndex(id => !r[id]);
   ctx.openSheet(`<h2>${esc(g.name)} · 從第幾題開始？</h2>
@@ -341,15 +402,24 @@ function openJump() {
 }
 
 // ---------- 動作 ----------
-function start(ids, title, mode = 'practice', idx = 0, from = quizUi.mode === 'fix' ? 'fix' : null) {
+function start(ids, title, mode = 'practice', idx = 0, from = quizUi.mode === 'fix' ? 'fix' : null, set = null) {
   if (!ids.length) { ctx.toast('沒有題目'); return; }
   Object.assign(quizUi, {
-    mode, title, from, queue: ids, idx: Math.min(Math.max(0, idx), ids.length - 1), picked: null, right: 0, wrong: 0,
+    mode, title, from, set, queue: ids, idx: Math.min(Math.max(0, idx), ids.length - 1), picked: null, right: 0, wrong: 0,
     answers: mode === 'exam' ? ids.map(() => null) : [],
     startAt: Date.now(), endAt: mode === 'exam' ? Date.now() + bankCfg().mins * 60000 : 0,
   });
   ctx.render();
   window.scrollTo(0, 0);
+}
+
+const startSet = (gid, k, idx = 0) => start(setsOf(gid)[k].map(q => q.id), setTitle(gid, k), 'practice', idx, null, { gid, k });
+// 題組裡的第 i 題（從 0 算）→ 開它所在的那一小組
+function startAt(gid, i) {
+  const sets = setsOf(gid);
+  let k = 0;
+  while (k < sets.length - 1 && i >= sets[k].length) i -= sets[k++].length;
+  startSet(gid, k, i);
 }
 
 function pick(i) {
@@ -392,7 +462,19 @@ export const quizActions = {
     try { localStorage.setItem(BANK_KEY, quizUi.bank); } catch {}
     ctx.render();
   },
-  'quiz-group': el => { const g = groupOf(el.dataset.id); start(bank().questions.filter(q => q.g === g.id).map(q => q.id), g.name, 'practice', +el.dataset.start || 0); },
+  'quiz-group': el => startAt(el.dataset.id, +el.dataset.start || 0),
+  'quiz-set': el => startSet(el.dataset.id, +el.dataset.k, +el.dataset.start || 0),
+  'quiz-toggle': el => { quizUi.openG[openKey(el.dataset.id)] = !el.dataset.open; ctx.render(); },
+  'quiz-read': el => {
+    Object.assign(quizUi, { mode: 'read', from: null, set: { gid: el.dataset.id, k: +el.dataset.k }, reveal: new Set() });
+    ctx.render();
+    window.scrollTo(0, 0);
+  },
+  'quiz-reveal': el => { const id = el.dataset.id; if (!quizUi.reveal.delete(id)) quizUi.reveal.add(id); ctx.render(); },
+  'quiz-reveal-all': el => {
+    quizUi.reveal = new Set(el.dataset.on ? setsOf(quizUi.set.gid)[quizUi.set.k].map(q => q.id) : []);
+    ctx.render();
+  },
   'quiz-banks': openBanks,
   'quiz-bank-toggle': el => {
     const h = hiddenSet(), id = el.dataset.id;
@@ -409,7 +491,8 @@ export const quizActions = {
   'quiz-pickq': el => openPicker(el.dataset.id),
   'quiz-from': el => {
     ctx.closeSheet();
-    if (picking) start(picking.ids, picking.title, 'practice', +el.dataset.i);
+    if (picking?.gid) startAt(picking.gid, +el.dataset.i);
+    else if (picking) start(picking.ids, picking.title, 'practice', +el.dataset.i);
   },
   'quiz-wrong-pick': openWrongPicker,
   'quiz-fix': openFix,
