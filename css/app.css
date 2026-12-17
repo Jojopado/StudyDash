@@ -590,11 +590,19 @@ input.money-date { width: auto; padding: 4px 8px; }
 .quiz-done { color: var(--ok); font-weight: 700; }
 /* 題目在左、解答在右（窄螢幕改成上下） */
 .quiz-wait { display: none; }
+/* 往下捲著做：進度列黏在上面 */
+.quiz-bar { position: sticky; top: 0; z-index: 5; max-width: 1100px; margin: 0 auto 10px; padding: calc(8px + env(safe-area-inset-top, 0px)) 0 8px; display: flex; align-items: center; gap: 10px; background: var(--bg); }
+.quiz-bar .progress { flex: 1; }
+.quiz-bar .progress > div { background: var(--accent); }
+.quiz-item { scroll-margin-top: calc(56px + env(safe-area-inset-top, 0px)); }
+.quiz-keys { display: none; text-align: center; }
 .quiz-drop { font: inherit; font-weight: 600; color: inherit; width: 100%; text-align: left; margin-top: 12px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--card2); cursor: pointer; }
 .quiz-drop:hover { border-color: var(--accent); }
 @media (min-width: 1000px) {
   .quiz-card.quiz-2col { max-width: 1100px; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 20px; align-items: start; }
   .quiz-2col > .quiz-ex, .quiz-2col > div > .quiz-ex:first-child, .quiz-2col .quiz-drop { margin-top: 4px; }
+  .quiz-keys { display: block; }
+  .quiz-item.cur { border-color: var(--accent); }
   .quiz-wait { display: flex; align-items: center; justify-content: center; align-self: stretch; min-height: 120px; padding: 12px; text-align: center; color: var(--muted); font-size: 14px; border: 1px dashed var(--line); border-radius: 10px; }
 }
 @media (max-width: 600px) {

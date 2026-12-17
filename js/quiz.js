@@ -5,7 +5,7 @@ import { store, savePrefs } from './store.js';
 import { esc } from './util.js';
 
 let ctx = null; // { openSheet, closeSheet, toast, render }
-export function initQuiz(c) { ctx = c; }
+export function initQuiz(c) { ctx = c; window.addEventListener('scroll', syncCur, { passive: true }); }
 
 const BANKS = [
   { id: 'tsmc', file: 'js/quiz-tsmc.json', short: '台積電單字', exam: 20, mins: 10 },   // 官方 288 單字；11/19 遠端面談可能線上英文測驗
@@ -34,7 +34,7 @@ export const quizUi = {
   fixTab: 'todo',       // 錯題訂正：'todo' 待訂正 | 'done' 已訂正、待重做
   title: '',
   queue: [], idx: 0,
-  picked: null,         // 練習模式：這題選了哪個
+  picks: {},            // 練習模式（整組排成一頁往下捲）：題目 id -> 選了哪個
   answers: [],          // 模擬考：每題選了哪個
   startAt: 0, endAt: 0,
   right: 0, wrong: 0,
@@ -89,7 +89,8 @@ function record(results) { // results: [{id, ok, p}]
 // ---------- 畫面 ----------
 export function renderQuiz() {
   if (!bank()) { load(); return '<div class="page-head"><div><h1>測驗</h1><div class="sub">題庫載入中…</div></div></div>'; }
-  if (quizUi.mode === 'practice' || quizUi.mode === 'exam') return questionView();
+  if (quizUi.mode === 'practice') return scrollView();
+  if (quizUi.mode === 'exam') return examView();
   if (quizUi.mode === 'result') return resultView();
   if (quizUi.mode === 'fix') return fixView();
   if (quizUi.mode === 'read' && quizUi.set) return readView();
@@ -175,40 +176,86 @@ function homeView() {
       <button class="btn small ghost" data-action="quiz-reset" ${s.done ? '' : 'disabled'}>清除作答紀錄</button></div>`;
 }
 
-function questionView() {
-  const exam = quizUi.mode === 'exam';
+// 練習：整組排成一頁往下捲著做，左邊選、右邊馬上出解答。隨機練習這種很長的，一頁 25 題
+const pageSize = () => quizUi.queue.length < SET + TAIL ? quizUi.queue.length : SET;
+function pageInfo() {
+  const size = pageSize(), page = Math.floor(quizUi.idx / size);
+  return { size, page, from: page * size, ids: quizUi.queue.slice(page * size, (page + 1) * size) };
+}
+
+function scrollView() {
+  const n = quizUi.queue.length, { size, page, from, ids } = pageInfo();
+  const done = Object.keys(quizUi.picks).length;
+  const cards = ids.map((id, j) => {
+    const q = qById(id), g = groupOf(q.g), p = quizUi.picks[id], shown = p != null;
+    return `<section class="card quiz-card quiz-2col quiz-item" data-qid="${id}">
+      <div>${quizUi.set ? '' : `<div class="sub">${from + j + 1}／${n} · ${esc(g?.name || '')} 第 ${q.n} 題</div>`}
+        <div class="quiz-q">${quizUi.set ? `${q.n}. ` : ''}${esc(q.q)}</div>
+        <div class="quiz-opts">${q.o.map((o, i) => (o ? `<button class="quiz-opt ${shown ? (i === q.a ? 'ok' : i === p ? 'bad' : 'dim') : ''}" data-action="quiz-pick" data-id="${id}" data-i="${i}" ${shown ? 'disabled' : ''}>
+          <span class="quiz-l">${L[i]}</span><span class="quiz-t">${esc(o)}</span>${shown && i === q.a ? '<span class="quiz-mark">✓</span>' : shown && i === p ? '<span class="quiz-mark">✕</span>' : ''}</button>` : '')).join('')}</div></div>
+      ${shown ? `<div class="quiz-ex ${p === q.a ? 'good' : 'bad'}"><b>${p === q.a ? '答對了！' : `答錯了，${g?.ref ? '參考' : '正確'}答案是 ${L[q.a]}`}</b><div>${esc(q.e)}</div></div>`
+        : '<div class="quiz-wait">選完答案，解答會出現在這裡</div>'}</section>`;
+  }).join('');
+  const pageBtn = (d, text) => `<button class="btn ${d > 0 ? 'primary' : ''}" data-action="quiz-page" data-i="${(page + d) * size}">${text}</button>`;
+  const last = from + size >= n;
+  const nextSet = quizUi.set && setsOf(quizUi.set.gid)[quizUi.set.k + 1];
+  requestAnimationFrame(syncCur);
+  return `<div class="page-head"><div><button class="btn ghost small" data-action="quiz-exit">← ${quizUi.from === 'fix' ? '返回錯題訂正' : '結束'}</button>
+      <h1>${esc(quizUi.title)}</h1></div></div>
+    <div class="quiz-bar"><button class="quiz-jump" data-action="quiz-jump" title="跳到別題">做了 ${done} / ${n} ▾</button>
+      <div class="progress"><div style="width:${Math.round(done / n * 100)}%"></div></div>
+      <span class="sub">✓ ${quizUi.right} · ✕ ${quizUi.wrong}</span></div>
+    ${cards}
+    <div class="row wrap" style="justify-content:center;margin:16px 0">
+      ${page ? pageBtn(-1, '‹ 上一頁') : ''}
+      ${last ? `<button class="btn ${nextSet ? '' : 'primary'}" data-action="quiz-finish" ${done ? '' : 'disabled'}>看結果</button>` : pageBtn(1, `下一頁（${from + size + 1}–${Math.min(n, from + 2 * size)}）›`)}
+      ${nextSet ? `<button class="btn primary" data-action="quiz-set" data-id="${quizUi.set.gid}" data-k="${quizUi.set.k + 1}">下一組 ${setLabel(nextSet)} ›</button>` : ''}</div>
+    <div class="sub quiz-keys">鍵盤：1–4 或 A–D 作答有框線的那題、Enter 捲到下一題</div>`;
+}
+
+// 鍵盤作答的對象：畫面上第一題還沒做的（電腦版會加框線）
+function curCard() {
+  return [...document.querySelectorAll('.quiz-item')].find(el => {
+    if (quizUi.picks[el.dataset.qid] != null) return false;
+    const b = el.getBoundingClientRect();
+    return b.top + b.height / 2 > 60 && b.top < innerHeight - 80;
+  });
+}
+function syncCur() {
+  if (quizUi.mode !== 'practice') return;
+  const cur = curCard();
+  document.querySelectorAll('.quiz-item').forEach(el => el.classList.toggle('cur', el === cur));
+}
+const cardOf = id => document.querySelector(`.quiz-item[data-qid="${CSS.escape(id)}"]`);
+// Enter：畫面上那題做完就捲到下一題沒做的
+function nextCard() {
+  const left = [...document.querySelectorAll('.quiz-item')].filter(el => quizUi.picks[el.dataset.qid] == null);
+  const to = left.find(el => el.getBoundingClientRect().top > 100) || left[0];
+  to?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function examView() {
   const q = qById(quizUi.queue[quizUi.idx]);
   const g = groupOf(q.g);
   const n = quizUi.queue.length;
-  const picked = exam ? quizUi.answers[quizUi.idx] : quizUi.picked;
-  const shown = !exam && picked != null;
-  const opts = q.o.map((o, i) => {
-    if (!o) return '';
-    let cls = '';
-    if (shown) cls = i === q.a ? 'ok' : i === picked ? 'bad' : 'dim';
-    else if (exam && picked === i) cls = 'on';
-    return `<button class="quiz-opt ${cls}" data-action="quiz-pick" data-i="${i}" ${shown ? 'disabled' : ''}>
-      <span class="quiz-l">${L[i]}</span><span class="quiz-t">${esc(o)}</span>${shown && i === q.a ? '<span class="quiz-mark">✓</span>' : shown && i === picked ? '<span class="quiz-mark">✕</span>' : ''}</button>`;
-  }).join('');
-  const answered = exam ? quizUi.answers.filter(x => x != null).length : 0;
-  const head = `<div class="page-head"><div><button class="btn ghost small" data-action="quiz-exit">← ${exam ? '放棄考試' : quizUi.from === 'fix' ? '返回錯題訂正' : '結束'}</button>
+  const picked = quizUi.answers[quizUi.idx];
+  const opts = q.o.map((o, i) => (o ? `<button class="quiz-opt ${picked === i ? 'on' : ''}" data-action="quiz-pick" data-i="${i}">
+      <span class="quiz-l">${L[i]}</span><span class="quiz-t">${esc(o)}</span></button>` : '')).join('');
+  const answered = quizUi.answers.filter(x => x != null).length;
+  return `<div class="page-head"><div><button class="btn ghost small" data-action="quiz-exit">← 放棄考試</button>
       <h1>${esc(quizUi.title)}</h1></div>
-      ${exam ? `<div class="row"><span class="sub" id="quiz-clock">${clock()}</span><button class="btn small primary" data-action="quiz-submit">交卷</button></div>`
-        : `<div class="sub">✓ ${quizUi.right} · ✕ ${quizUi.wrong}</div>`}</div>`;
-  return `${head}
-    <div class="flash-progress"><div style="width:${Math.round((quizUi.idx + (shown ? 1 : 0)) / n * 100)}%"></div></div>
-    <div class="sub quiz-pos"><button class="quiz-jump" data-action="quiz-jump" title="跳到別題">${quizUi.idx + 1} / ${n} ▾</button>${exam ? ` · 已作答 ${answered}` : ''} · ${esc(g?.name || '')} 第 ${q.n} 題</div>
-    <section class="card quiz-card ${exam ? '' : 'quiz-2col'}">
-      <div><div class="quiz-q">${esc(q.q)}</div>
-      <div class="quiz-opts">${opts}</div></div>
-      ${shown ? `<div class="quiz-ex ${picked === q.a ? 'good' : 'bad'}"><b>${picked === q.a ? '答對了！' : `答錯了，${g?.ref ? '參考' : '正確'}答案是 ${L[q.a]}`}</b><div>${esc(q.e)}</div></div>` : exam ? '' : '<div class="quiz-wait">選完答案，解答會出現在這裡</div>'}
+      <div class="row"><span class="sub" id="quiz-clock">${clock()}</span><button class="btn small primary" data-action="quiz-submit">交卷</button></div></div>
+    <div class="flash-progress"><div style="width:${Math.round(quizUi.idx / n * 100)}%"></div></div>
+    <div class="sub quiz-pos"><button class="quiz-jump" data-action="quiz-jump" title="跳到別題">${quizUi.idx + 1} / ${n} ▾</button> · 已作答 ${answered} · ${esc(g?.name || '')} 第 ${q.n} 題</div>
+    <section class="card quiz-card">
+      <div class="quiz-q">${esc(q.q)}</div>
+      <div class="quiz-opts">${opts}</div>
     </section>
     <div class="flash-grade">
-      ${exam ? `<button class="btn" data-action="quiz-step" data-dir="-1" ${quizUi.idx ? '' : 'disabled'}>‹ 上一題</button>
-        <button class="btn primary" data-action="quiz-step" data-dir="1" ${quizUi.idx < n - 1 ? '' : 'disabled'}>下一題 ›</button>`
-        : shown ? `<button class="btn primary" data-action="quiz-next">${quizUi.idx < n - 1 ? '下一題 ›' : '看結果'}</button>` : ''}
+      <button class="btn" data-action="quiz-step" data-dir="-1" ${quizUi.idx ? '' : 'disabled'}>‹ 上一題</button>
+      <button class="btn primary" data-action="quiz-step" data-dir="1" ${quizUi.idx < n - 1 ? '' : 'disabled'}>下一題 ›</button>
     </div>
-    <div class="sub" style="text-align:center;margin-top:10px">鍵盤：1–4 或 A–D 作答${exam ? '、← → 換題' : '、Enter 下一題'}</div>`;
+    <div class="sub" style="text-align:center;margin-top:10px">鍵盤：1–4 或 A–D 作答、← → 換題</div>`;
 }
 
 function clock() {
@@ -397,7 +444,7 @@ function openJump() {
   const exam = quizUi.mode === 'exam';
   ctx.openSheet(`<h2>跳到第幾題？</h2>
     ${gridLegend(exam)}
-    ${numGrid(quizUi.queue, 'quiz-goto', quizUi.idx)}
+    ${numGrid(quizUi.queue, 'quiz-goto', exam ? quizUi.idx : quizUi.queue.indexOf(curCard()?.dataset.qid))}
     <div class="actions"><button class="btn ghost" data-action="close-sheet">取消</button></div>`);
 }
 
@@ -405,12 +452,13 @@ function openJump() {
 function start(ids, title, mode = 'practice', idx = 0, from = quizUi.mode === 'fix' ? 'fix' : null, set = null) {
   if (!ids.length) { ctx.toast('沒有題目'); return; }
   Object.assign(quizUi, {
-    mode, title, from, set, queue: ids, idx: Math.min(Math.max(0, idx), ids.length - 1), picked: null, right: 0, wrong: 0,
+    mode, title, from, set, queue: ids, idx: Math.min(Math.max(0, idx), ids.length - 1), picks: {}, right: 0, wrong: 0,
     answers: mode === 'exam' ? ids.map(() => null) : [],
     startAt: Date.now(), endAt: mode === 'exam' ? Date.now() + bankCfg().mins * 60000 : 0,
   });
   ctx.render();
   window.scrollTo(0, 0);
+  if (mode === 'practice' && idx % pageSize()) cardOf(ids[quizUi.idx])?.scrollIntoView({ block: 'start' });
 }
 
 const startSet = (gid, k, idx = 0) => start(setsOf(gid)[k].map(q => q.id), setTitle(gid, k), 'practice', idx, null, { gid, k });
@@ -422,24 +470,19 @@ function startAt(gid, i) {
   startSet(gid, k, i);
 }
 
-function pick(i) {
-  const q = qById(quizUi.queue[quizUi.idx]);
-  if (!q || !q.o[i]) return;
-  if (quizUi.mode === 'exam') { quizUi.answers[quizUi.idx] = i; ctx.render(); return; }
-  if (quizUi.picked != null) return;
-  quizUi.picked = i;
+function pick(i, id) {
+  if (quizUi.mode === 'exam') {
+    if (!qById(quizUi.queue[quizUi.idx])?.o[i]) return;
+    quizUi.answers[quizUi.idx] = i;
+    ctx.render();
+    return;
+  }
+  const q = qById(id);
+  if (!q?.o[i] || quizUi.picks[id] != null) return;
+  quizUi.picks[id] = i;
   const ok = i === q.a;
   if (ok) quizUi.right++; else quizUi.wrong++;
-  record([{ id: q.id, ok, p: i }]);   // savePrefs 會觸發重畫
-}
-
-function next() {
-  if (quizUi.mode !== 'practice' || quizUi.picked == null) return;
-  if (quizUi.idx >= quizUi.queue.length - 1) { quizUi.mode = 'result'; ctx.render(); window.scrollTo(0, 0); return; }
-  quizUi.idx++;
-  quizUi.picked = null;
-  ctx.render();
-  window.scrollTo(0, 0);
+  record([{ id, ok, p: i }]);   // savePrefs 會觸發重畫
 }
 
 function submitExam(auto) {
@@ -506,12 +549,13 @@ export const quizActions = {
   'quiz-goto': el => {
     ctx.closeSheet();
     quizUi.idx = +el.dataset.i;
-    if (quizUi.mode === 'practice') quizUi.picked = null;
     ctx.render();
-    window.scrollTo(0, 0);
+    if (quizUi.mode === 'practice') cardOf(quizUi.queue[quizUi.idx])?.scrollIntoView({ block: 'start' });
+    else window.scrollTo(0, 0);
   },
-  'quiz-pick': el => pick(+el.dataset.i),
-  'quiz-next': next,
+  'quiz-pick': el => pick(+el.dataset.i, el.dataset.id),
+  'quiz-page': el => { quizUi.idx = +el.dataset.i; ctx.render(); window.scrollTo(0, 0); },
+  'quiz-finish': () => { quizUi.mode = 'result'; ctx.render(); window.scrollTo(0, 0); },
   'quiz-step': el => {
     quizUi.idx = Math.min(quizUi.queue.length - 1, Math.max(0, quizUi.idx + +el.dataset.dir));
     ctx.render();
@@ -519,7 +563,7 @@ export const quizActions = {
   'quiz-submit': () => submitExam(false),
   'quiz-exit': () => {
     if (quizUi.mode === 'exam' && !confirm('放棄這次模擬考？作答不會記錄。')) return;
-    if (quizUi.mode === 'practice' && (quizUi.right + quizUi.wrong) > 0) { quizUi.mode = 'result'; quizUi.answers = []; ctx.render(); return; }
+    if (quizUi.mode === 'practice' && (quizUi.right + quizUi.wrong) > 0) { quizUi.mode = 'result'; quizUi.answers = []; ctx.render(); window.scrollTo(0, 0); return; }
     if (quizUi.from === 'fix') { openFix(); return; }
     quizUi.mode = null;
     ctx.render();
@@ -547,8 +591,8 @@ export function quizKey(ev) {
   if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) return false;
   const k = ev.key.toUpperCase();
   const i = '1234'.indexOf(k) >= 0 ? '1234'.indexOf(k) : L.indexOf(k);
-  if (k.length === 1 && i >= 0) { pick(i); return true; }
-  if (quizUi.mode === 'practice' && (ev.key === 'Enter' || ev.key === 'ArrowRight' || ev.key === ' ')) { next(); return true; }
+  if (k.length === 1 && i >= 0) { pick(i, curCard()?.dataset.qid); return true; }
+  if (quizUi.mode === 'practice' && (ev.key === 'Enter' || ev.key === 'ArrowRight' || ev.key === ' ')) { nextCard(); return true; }
   if (quizUi.mode === 'exam' && ev.key === 'ArrowRight') { quizActions['quiz-step']({ dataset: { dir: 1 } }); return true; }
   if (quizUi.mode === 'exam' && ev.key === 'ArrowLeft') { quizActions['quiz-step']({ dataset: { dir: -1 } }); return true; }
   return false;
