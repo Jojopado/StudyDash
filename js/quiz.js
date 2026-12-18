@@ -32,6 +32,7 @@ export const quizUi = {
   reveal: new Set(),    // 對照看：哪幾題的解答打開了
   from: null,           // 'fix'：從錯題訂正開始的，結束後回錯題訂正
   fixTab: 'todo',       // 錯題訂正：'todo' 待訂正 | 'done' 已訂正、待重做
+  fixScope: null,       // 錯題訂正只看某一小組 { gid, k }；null＝整個題庫
   title: '',
   queue: [], idx: 0,
   picks: {},            // 練習模式（整組排成一頁往下捲）：題目 id -> 選了哪個
@@ -135,6 +136,7 @@ function homeView() {
           <div class="meta">${set.length} 題 · ${counts(x)}</div>${meter(x)}</div>
         <div class="row quiz-group-btns">
           <button class="btn small ghost" data-action="quiz-read" data-id="${g.id}" data-k="${k}" title="題目在左、解答在右，不計分">📖 對照看</button>
+          ${x.wrong ? `<button class="btn small quiz-fix-set" data-action="quiz-fix-set" data-id="${g.id}" data-k="${k}" title="只訂正這組答錯的題目">✏️ 訂正錯的 ${x.wrong} 題</button>` : ''}
           <button class="btn small ${at ? 'primary' : ''}" data-action="quiz-set" data-id="${g.id}" data-k="${k}" data-start="${at}">${at ? `▶ 繼續第 ${set[at].n} 題` : x.done ? '↻ 再做一次' : '▶ 開始'}</button></div></div>`;
     }).join('')}</div>` : '';
     const name = `${esc(g.name)}${g.ref ? ' <span class="badge" title="原卷沒有附答案，答案是講義推定的參考答案">參考答案</span>' : ''}`;
@@ -282,13 +284,16 @@ function resultView() {
   const mins = Math.round((quizUi.endAt && exam ? Math.min(Date.now(), quizUi.endAt) : Date.now()) - quizUi.startAt) / 60000;
   const back = quizUi.from === 'fix' ? '回錯題訂正' : '回測驗';
   const nextSet = quizUi.set && setsOf(quizUi.set.gid)[quizUi.set.k + 1];
+  const curSet = quizUi.set && setsOf(quizUi.set.gid)[quizUi.set.k];
+  const setWrong = curSet ? stats(curSet.map(q => q.id)).wrong : 0;
   return `<div class="page-head"><div><button class="btn ghost small" data-action="quiz-exit">← ${back}</button><h1>${esc(quizUi.title)}</h1></div></div>
     <section class="card flash-done">
       <div style="font-size:44px">${score >= 70 ? '🎉' : '💪'}</div>
       <h2>${right} / ${done} 題答對（${score} 分）</h2>
       <div class="sub">${exam ? `用了 ${Math.max(1, Math.round(mins))} 分鐘` : ''}${score >= 70 ? ' · 及格線一般是 70 分' : ' · 一般及格線是 70 分，再加油'}</div>
       <div class="row wrap" style="justify-content:center;margin-top:14px">
-        ${quizUi.from !== 'fix' && stats(bank().questions.map(q => q.id)).wrong ? '<button class="btn" data-action="quiz-fix">✏️ 去訂正錯題</button>' : ''}
+        ${quizUi.from !== 'fix' && setWrong ? `<button class="btn" data-action="quiz-fix-set" data-id="${quizUi.set.gid}" data-k="${quizUi.set.k}">✏️ 訂正這組錯的 ${setWrong} 題</button>`
+          : quizUi.from !== 'fix' && stats(bank().questions.map(q => q.id)).wrong ? '<button class="btn" data-action="quiz-fix">✏️ 去訂正錯題</button>' : ''}
         ${nextSet ? `<button class="btn" data-action="quiz-exit">${back}</button>
         <button class="btn primary" data-action="quiz-set" data-id="${quizUi.set.gid}" data-k="${quizUi.set.k + 1}">下一組 ${setLabel(nextSet)} ›</button>`
           : `<button class="btn primary" data-action="quiz-exit">${back}</button>`}</div>
@@ -322,7 +327,8 @@ function readView() {
 // 錯題訂正：待訂正＝看答案＋解析後按「訂正好了」；已訂正＝等著重做
 function fixLists() {
   const r = rec();
-  const wrong = bank().questions.filter(q => isWrong(r[q.id]));
+  const sc = quizUi.fixScope, inSet = sc && setsOf(sc.gid)[sc.k] ? new Set(setsOf(sc.gid)[sc.k].map(q => q.id)) : null;
+  const wrong = bank().questions.filter(q => isWrong(r[q.id]) && (!inSet || inSet.has(q.id)));
   return { r, todo: wrong.filter(q => !isFixed(r[q.id])), done: wrong.filter(q => isFixed(r[q.id])) };
 }
 
@@ -348,13 +354,14 @@ function fixView() {
         ${done.length ? `<div class="row" style="justify-content:center;margin-top:12px"><button class="btn primary" data-action="quiz-fix-redo">🔁 重做 ${done.length} 題</button></div>` : ''}</section>`
     : '<section class="card flash-done"><div class="sub">還沒有訂正好的題目。先到「待訂正」看解析，按「✓ 訂正好了」。</div></section>';
   return `<div class="page-head"><div><button class="btn ghost small" data-action="quiz-fix-back">← 返回測驗</button>
-      <h1>錯題訂正</h1><div class="sub">${esc(bankCfg().short)} · 待訂正 ${todo.length} · 已訂正 ${done.length}</div></div></div>
+      <h1>錯題訂正${quizUi.fixScope ? ` · ${esc(setTitle(quizUi.fixScope.gid, quizUi.fixScope.k))}` : ''}</h1><div class="sub">${esc(bankCfg().short)}${quizUi.fixScope ? ' · 只看這組' : ''} · 待訂正 ${todo.length} · 已訂正 ${done.length}</div></div></div>
     <section class="card quiz-fix-steps">
       <div><b>① 訂正</b><span>看正確答案和解析，懂了按「訂正好了」</span></div>
       <div><b>② 重做</b><span>訂正好的題目再做一次，答對就移出錯題本；又錯就回到待訂正</span></div>
       <div class="row wrap" style="margin-top:10px">
         <button class="btn primary" data-action="quiz-fix-redo" ${done.length ? '' : 'disabled'}>🔁 重做已訂正的 ${done.length} 題</button>
-        <button class="btn ghost" data-action="quiz-wrong" ${todo.length + done.length ? '' : 'disabled'}>直接全部重做</button></div>
+        <button class="btn ghost" data-action="quiz-fix-all-redo" ${todo.length + done.length ? '' : 'disabled'}>直接全部重做</button>
+        ${quizUi.fixScope ? '<button class="btn ghost" data-action="quiz-fix">看整個題庫的錯題</button>' : ''}</div>
     </section>
     <div class="chips" style="margin:12px 0">
       <button type="button" class="${tab === 'todo' ? 'on' : ''}" data-action="quiz-fix-tab" data-id="todo">✏️ 待訂正 ${todo.length}</button>
@@ -375,8 +382,8 @@ function setFixed(id, v) {
   savePrefs({ quiz: all });   // savePrefs 會觸發重畫
 }
 
-function openFix() {
-  Object.assign(quizUi, { mode: 'fix', from: null, queue: [], answers: [] });
+function openFix(scope = null) {
+  Object.assign(quizUi, { mode: 'fix', from: null, queue: [], answers: [], fixScope: scope });
   const { todo, done } = fixLists();
   if (!todo.length && done.length) quizUi.fixTab = 'done';
   else if (todo.length) quizUi.fixTab = 'todo';
@@ -538,7 +545,9 @@ export const quizActions = {
     else if (picking) start(picking.ids, picking.title, 'practice', +el.dataset.i);
   },
   'quiz-wrong-pick': openWrongPicker,
-  'quiz-fix': openFix,
+  'quiz-fix': () => openFix(null),
+  'quiz-fix-set': el => openFix({ gid: el.dataset.id, k: +el.dataset.k }),
+  'quiz-fix-all-redo': () => { const { todo, done } = fixLists(); start(shuffle([...todo, ...done].map(q => q.id)), '錯題全部重做'); },
   'quiz-fix-back': () => { quizUi.mode = null; quizUi.from = null; ctx.render(); window.scrollTo(0, 0); },
   'quiz-fix-tab': el => { quizUi.fixTab = el.dataset.id; ctx.render(); },
   'quiz-fix-mark': el => { setFixed(el.dataset.id, true); ctx.toast('訂正好了 ✓ 移到「已訂正」等重做'); },
@@ -564,7 +573,7 @@ export const quizActions = {
   'quiz-exit': () => {
     if (quizUi.mode === 'exam' && !confirm('放棄這次模擬考？作答不會記錄。')) return;
     if (quizUi.mode === 'practice' && (quizUi.right + quizUi.wrong) > 0) { quizUi.mode = 'result'; quizUi.answers = []; ctx.render(); window.scrollTo(0, 0); return; }
-    if (quizUi.from === 'fix') { openFix(); return; }
+    if (quizUi.from === 'fix') { openFix(quizUi.fixScope); return; }
     quizUi.mode = null;
     ctx.render();
     window.scrollTo(0, 0);
