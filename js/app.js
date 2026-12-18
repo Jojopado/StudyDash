@@ -18,6 +18,7 @@ import { renderProgress, initProgress, progressActions, progressForms } from './
 import { renderFit, initFit, fitActions, fitForms } from './fit.js';
 import { renderGoals, initGoals, goalsActions, goalsForms } from './goals.js';
 import { renderRemind, initRemind, remindActions, remindForms } from './remind.js';
+import { renderTrip, initTrip } from './trip.js';
 import { renderRussian, initRussian, russianActions } from './russian.js';
 import { renderEnglish, initEnglish, englishActions, englishKey, englishTick } from './english.js';
 import { renderScript, initScript, scriptActions } from './script.js';
@@ -34,11 +35,11 @@ const dockEl = $('#dock');
 
 const ROUTES = {
   home: renderHome, calendar: renderCalendar, todo: renderTodo, study: renderStudy, cards: renderCards, money: renderMoney, memo: renderMemo, docs: renderDocs, quiz: renderQuiz, progress: renderProgress, fit: renderFit,
-  goals: renderGoals, remind: renderRemind, russian: renderRussian, english: renderEnglish, script: renderScript, settings: renderSettings, apps: renderSpringboard,
+  goals: renderGoals, remind: renderRemind, russian: renderRussian, english: renderEnglish, script: renderScript, trip: renderTrip, settings: renderSettings, apps: renderSpringboard,
 };
 // 手機底部放不下的，收在「更多」裡（電腦版側邊欄全部列出）
-const MORE = ['goals', 'memo', 'progress', 'docs', 'quiz', 'english', 'russian', 'script', 'remind', 'fit', 'settings'];
-const NO_FAB = ['apps', 'settings', 'goals', 'remind', 'money', 'cards', 'memo', 'docs', 'quiz', 'progress', 'fit', 'russian', 'english', 'script'];
+const MORE = ['goals', 'memo', 'progress', 'docs', 'quiz', 'english', 'russian', 'script', 'remind', 'fit', 'trip', 'settings'];
+const NO_FAB = ['apps', 'trip', 'settings', 'goals', 'remind', 'money', 'cards', 'memo', 'docs', 'quiz', 'progress', 'fit', 'russian', 'english', 'script'];
 // 手機像 iPhone 主畫面：沒指定分頁時先到 #apps，每個分頁是一個 App
 const isPhone = () => !matchMedia('(min-width: 900px)').matches;
 const route = () => (location.hash.slice(1) in ROUTES ? location.hash.slice(1) : isPhone() ? 'apps' : 'home');
@@ -844,6 +845,7 @@ render();
 initStore();
 initGoals({ openSheet, closeSheet, toast, render });
 initRemind({ openSheet, closeSheet, toast, render });
+initTrip({ render });
 initRussian({ openSheet, closeSheet, toast, render });
 initEnglish({ openSheet, closeSheet, toast, render });
 initScript({ toast, render });
