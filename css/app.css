@@ -557,6 +557,12 @@ input.money-date { width: auto; padding: 4px 8px; }
 .quiz-legend i.bad { background: var(--danger); border-color: var(--danger); }
 .quiz-legend i.on { background: var(--accent); border-color: var(--accent); }
 .quiz-card { max-width: 720px; margin: 0 auto 10px; }
+.quiz-star { float: right; margin: -4px -6px 4px 8px; width: 40px; height: 40px; border: 0; border-radius: 50%; background: transparent; color: var(--muted, #999); font-size: 24px; line-height: 1; cursor: pointer; }
+.quiz-star:hover { background: color-mix(in srgb, #f5b301 14%, transparent); color: #f5b301; }
+.quiz-star.on { color: #f5b301; }
+.quiz-grid button.star { position: relative; }
+.quiz-grid button.star::after { content: '★'; position: absolute; top: -6px; right: -4px; font-size: 13px; color: #f5b301; text-shadow: 0 0 2px var(--card, #fff); }
+.quiz-star-dot { color: #f5b301; margin-left: 6px; }
 .quiz-q { font-size: 17px; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0 12px; }
 .quiz-opts { display: flex; flex-direction: column; gap: 8px; }
 .quiz-opt { display: flex; align-items: flex-start; gap: 10px; width: 100%; text-align: left; font: inherit; color: inherit;

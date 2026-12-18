@@ -1,5 +1,6 @@
 // 測驗（#quiz）：證照考古題選擇題（IoT 755 題、RFID／EPC 177 題）。題庫是靜態 JSON（js/quiz-*.json），離線也能做。
 // 作答紀錄存在 prefs.quiz[bankId][questionId] = [答對次數, 答錯次數, 最後一次是否答對(1/0), 答錯時選了哪個, 訂正好了(1)]，跟著帳號同步。
+// 星號：prefs.quizStar[bankId] = [題目 id…]，每張題目卡右上角 ☆ 按一下打星、再按一下取消；首頁「⭐ 星號題」只做打星的。
 // 錯題訂正（mode 'fix'）：先看答案和解析按「訂正好了」，再重做；重做答對就移出錯題本，又答錯就回到待訂正。
 import { store, savePrefs } from './store.js';
 import { esc } from './util.js';
@@ -56,6 +57,17 @@ const qById = id => bank()?.questions.find(q => q.id === id);
 const groupOf = id => bank()?.groups.find(g => g.id === id);
 const rec = () => (store.prefs.quiz || {})[bankCfg().id] || {};
 const isWrong = r => r && r[2] === 0;
+const stars = () => new Set((store.prefs.quizStar || {})[bankCfg().id] || []);
+const starQs = () => { const s = stars(); return bank().questions.filter(q => s.has(q.id)); };
+function toggleStar(id) {
+  const all = { ...(store.prefs.quizStar || {}) }, s = stars();
+  const on = !s.has(id);
+  if (on) s.add(id); else s.delete(id);
+  all[bankCfg().id] = [...s];
+  savePrefs({ quizStar: all });   // savePrefs 會觸發重畫
+  ctx.toast(on ? '⭐ 打星了，首頁「星號題」可以只做這些' : '取消星號');
+}
+const starBtn = id => { const on = stars().has(id); return `<button type="button" class="quiz-star ${on ? 'on' : ''}" data-action="quiz-star" data-id="${id}" title="${on ? '取消星號' : '打星號（之後可以只做打星的題目）'}" aria-pressed="${on}">${on ? '★' : '☆'}</button>`; };
 
 function shuffle(a) {
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
@@ -119,6 +131,7 @@ function homeView() {
   const s = stats(ids);
   const pct = s.done ? Math.round(s.ok / s.done * 100) : 0;
   const r = rec();
+  const nStar = starQs().length;
   const half = b.groups.find(g => { const x = stats(groupQs(g.id).map(q => q.id)); return x.done && x.done < x.total; });
   const meter = x => `<div class="progress thin"><div style="width:${Math.round(x.done / x.total * 100)}%"></div></div>`;
   const counts = x => `做過 ${x.done}${x.wrong ? ` · <b class="quiz-bad">錯 ${x.wrong}</b>` : ''}`;
@@ -168,9 +181,10 @@ function homeView() {
         <button class="btn" data-action="quiz-new" ${s.done < s.total ? '' : 'disabled'}>🆕 只做沒做過的</button>
         <button class="btn" data-action="quiz-fix" ${s.wrong ? '' : 'disabled'}>✏️ 錯題訂正${s.wrong ? ` ${s.wrong}` : ''}</button>
         <span class="quiz-split"><button class="btn" data-action="quiz-wrong" ${s.wrong ? '' : 'disabled'}>🔁 錯題本</button><button class="btn" data-action="quiz-wrong-pick" title="選從第幾題開始" ${s.wrong ? '' : 'disabled'}>＃</button></span>
+        <span class="quiz-split"><button class="btn" data-action="quiz-starred" ${nStar ? '' : 'disabled'} title="只做打星號的題目">⭐ 星號題 ${nStar}</button><button class="btn" data-action="quiz-star-pick" title="選從第幾題開始" ${nStar ? '' : 'disabled'}>＃</button></span>
         <button class="btn" data-action="quiz-exam">📝 模擬考 ${EXAM_SIZE} 題</button>
       </div>
-      <div class="sub" style="margin-top:10px">練習：選完馬上看對錯和解析。模擬考：${EXAM_SIZE} 題、${bankCfg().mins} 分鐘${b.examGroups ? `（只從前 ${b.examGroups.length} 組、共 ${examQs().length} 題裡抽）` : ''}，交卷後才看答案。答錯的題目會進錯題本：到「✏️ 錯題訂正」一題一題看解析訂正，再重做，答對就移出。</div>
+      <div class="sub" style="margin-top:10px">練習：選完馬上看對錯和解析。模擬考：${EXAM_SIZE} 題、${bankCfg().mins} 分鐘${b.examGroups ? `（只從前 ${b.examGroups.length} 組、共 ${examQs().length} 題裡抽）` : ''}，交卷後才看答案。答錯的題目會進錯題本：到「✏️ 錯題訂正」一題一題看解析訂正，再重做，答對就移出。每題右上角的 ☆ 可以打星號，之後按「⭐ 星號題」只做打星的。</div>
     </section>
     <h2 class="quiz-h2">題組</h2>
     <section class="card">${groups}</section>
@@ -191,7 +205,7 @@ function scrollView() {
   const cards = ids.map((id, j) => {
     const q = qById(id), g = groupOf(q.g), p = quizUi.picks[id], shown = p != null;
     return `<section class="card quiz-card quiz-2col quiz-item" data-qid="${id}">
-      <div>${quizUi.set ? '' : `<div class="sub">${from + j + 1}／${n} · ${esc(g?.name || '')} 第 ${q.n} 題</div>`}
+      <div>${starBtn(id)}${quizUi.set ? '' : `<div class="sub">${from + j + 1}／${n} · ${esc(g?.name || '')} 第 ${q.n} 題</div>`}
         <div class="quiz-q">${quizUi.set ? `${q.n}. ` : ''}${esc(q.q)}</div>
         <div class="quiz-opts">${q.o.map((o, i) => (o ? `<button class="quiz-opt ${shown ? (i === q.a ? 'ok' : i === p ? 'bad' : 'dim') : ''}" data-action="quiz-pick" data-id="${id}" data-i="${i}" ${shown ? 'disabled' : ''}>
           <span class="quiz-l">${L[i]}</span><span class="quiz-t">${esc(o)}</span>${shown && i === q.a ? '<span class="quiz-mark">✓</span>' : shown && i === p ? '<span class="quiz-mark">✕</span>' : ''}</button>` : '')).join('')}</div></div>
@@ -250,7 +264,7 @@ function examView() {
     <div class="flash-progress"><div style="width:${Math.round(quizUi.idx / n * 100)}%"></div></div>
     <div class="sub quiz-pos"><button class="quiz-jump" data-action="quiz-jump" title="跳到別題">${quizUi.idx + 1} / ${n} ▾</button> · 已作答 ${answered} · ${esc(g?.name || '')} 第 ${q.n} 題</div>
     <section class="card quiz-card">
-      <div class="quiz-q">${esc(q.q)}</div>
+      ${starBtn(q.id)}<div class="quiz-q">${esc(q.q)}</div>
       <div class="quiz-opts">${opts}</div>
     </section>
     <div class="flash-grade">
@@ -277,7 +291,7 @@ function resultView() {
   const wrongList = all.filter(x => x.p !== x.q.a);
   const rightList = all.filter(x => x.p === x.q.a);
   const reviewCard = ({ q, p }) => `<section class="card quiz-card quiz-2col">
-      <div><div class="sub">${esc(groupOf(q.g)?.name || '')} 第 ${q.n} 題</div>
+      <div>${starBtn(q.id)}<div class="sub">${esc(groupOf(q.g)?.name || '')} 第 ${q.n} 題</div>
       <div class="quiz-q">${esc(q.q)}</div>
       <div class="quiz-opts">${q.o.map((o, i) => (o ? `<div class="quiz-opt ${i === q.a ? 'ok' : i === p ? 'bad' : 'dim'}"><span class="quiz-l">${L[i]}</span><span class="quiz-t">${esc(o)}</span></div>` : '')).join('')}</div></div>
       <div class="quiz-ex ${p === q.a ? 'good' : 'bad'}"><b>${p === q.a ? `答對了！答案 ${L[q.a]}` : `${p == null ? '沒作答' : `你選 ${L[p]}`}，答案 ${L[q.a]}`}</b><div>${esc(q.e)}</div></div></section>`;
@@ -311,7 +325,7 @@ function readView() {
   const cards = set.map(q => {
     const on = quizUi.reveal.has(q.id);
     return `<section class="card quiz-card quiz-2col">
-      <div><div class="quiz-q">${q.n}. ${esc(q.q)}</div>
+      <div>${starBtn(q.id)}<div class="quiz-q">${q.n}. ${esc(q.q)}</div>
         <div class="quiz-opts">${q.o.map((o, i) => (o ? `<div class="quiz-opt ${on ? (i === q.a ? 'ok' : 'dim') : ''}"><span class="quiz-l">${L[i]}</span><span class="quiz-t">${esc(o)}</span></div>` : '')).join('')}</div></div>
       <div><button type="button" class="quiz-drop" data-action="quiz-reveal" data-id="${q.id}" aria-expanded="${on}"><span>${on ? '▾' : '▸'}</span> ${on ? '收起解答' : '看解答'}</button>
         ${on ? `<div class="quiz-ex"><b>${g.ref ? '參考答案' : '答案'} ${L[q.a]}</b><div>${esc(q.e)}</div></div>` : ''}</div></section>`;
@@ -339,7 +353,7 @@ function fixView() {
   const card = (q, i) => {
     const x = r[q.id], p = x[3], g = groupOf(q.g);
     return `<section class="card quiz-card quiz-2col">
-      <div><div class="sub">${i + 1}. ${esc(g?.name || '')} 第 ${q.n} 題 · 錯過 ${x[1]} 次</div>
+      <div>${starBtn(q.id)}<div class="sub">${i + 1}. ${esc(g?.name || '')} 第 ${q.n} 題 · 錯過 ${x[1]} 次</div>
       <div class="quiz-q">${esc(q.q)}</div>
       <div class="quiz-opts">${q.o.map((o, k) => (o ? `<div class="quiz-opt ${k === q.a ? 'ok' : k === p ? 'bad' : 'dim'}"><span class="quiz-l">${L[k]}</span><span class="quiz-t">${esc(o)}</span>${k === q.a ? '<span class="quiz-mark">✓</span>' : k === p ? '<span class="quiz-mark">✕ 你選的</span>' : ''}</div>` : '')).join('')}</div></div>
       <div><div class="quiz-ex bad"><b>${p != null ? `你選 ${L[p]}，` : ''}${g?.ref ? '參考' : '正確'}答案是 ${L[q.a]}</b><div>${esc(q.e)}</div></div>
@@ -395,15 +409,16 @@ function openFix(scope = null) {
 function numGrid(ids, action, cur = -1, seq = false) {
   const r = rec();
   const exam = quizUi.mode === 'exam' && action === 'quiz-goto';
+  const st = stars();
   return `<div class="quiz-grid">${ids.map((id, i) => {
     const q = qById(id), x = r[id];
     const cls = exam ? (quizUi.answers[i] != null ? 'on' : '') : x ? (x[2] ? 'ok' : 'bad') : '';
-    return `<button class="${cls}${i === cur ? ' cur' : ''}" data-action="${action}" data-i="${i}" title="${esc(groupOf(q.g)?.name || '')} 第 ${q.n} 題">${exam || seq ? i + 1 : q.n}</button>`;
+    return `<button class="${cls}${i === cur ? ' cur' : ''}${st.has(id) ? ' star' : ''}" data-action="${action}" data-i="${i}" title="${esc(groupOf(q.g)?.name || '')} 第 ${q.n} 題${st.has(id) ? ' ⭐' : ''}">${exam || seq ? i + 1 : q.n}</button>`;
   }).join('')}</div>`;
 }
 const gridLegend = exam => exam
   ? '<div class="sub quiz-legend"><i class="on"></i>已作答 <i></i>沒作答</div>'
-  : '<div class="sub quiz-legend"><i class="ok"></i>答對 <i class="bad"></i>答錯 <i></i>沒做過</div>';
+  : '<div class="sub quiz-legend"><i class="ok"></i>答對 <i class="bad"></i>答錯 <i></i>沒做過 <span class="quiz-star-dot">★</span>打星</div>';
 
 let picking = null; // { ids, title }：選題格子按下去要開始的那一組
 function openPicker(gid) {
@@ -428,6 +443,17 @@ function openWrongPicker() {
   picking = { ids, title: '錯題本' };
   ctx.openSheet(`<h2>錯題本 · 從第幾題開始？</h2>
     <div class="sub" style="margin-bottom:10px">共 ${ids.length} 題，照題庫順序排；答對的會移出錯題本。</div>
+    ${numGrid(ids, 'quiz-from', -1, true)}
+    <div class="actions"><button class="btn ghost" data-action="close-sheet">取消</button></div>`);
+}
+
+function openStarPicker() {
+  const ids = starQs().map(q => q.id);
+  if (!ids.length) return;
+  picking = { ids, title: '星號題' };
+  ctx.openSheet(`<h2>星號題 · 從第幾題開始？</h2>
+    <div class="sub" style="margin-bottom:10px">共 ${ids.length} 題，照題庫順序排；題目右上角 ★ 再按一下就取消。</div>
+    ${gridLegend(false)}
     ${numGrid(ids, 'quiz-from', -1, true)}
     <div class="actions"><button class="btn ghost" data-action="close-sheet">取消</button></div>`);
 }
@@ -545,6 +571,9 @@ export const quizActions = {
     else if (picking) start(picking.ids, picking.title, 'practice', +el.dataset.i);
   },
   'quiz-wrong-pick': openWrongPicker,
+  'quiz-star': el => toggleStar(el.dataset.id),
+  'quiz-starred': () => start(starQs().map(q => q.id), '星號題'),
+  'quiz-star-pick': openStarPicker,
   'quiz-fix': () => openFix(null),
   'quiz-fix-set': el => openFix({ gid: el.dataset.id, k: +el.dataset.k }),
   'quiz-fix-all-redo': () => { const { todo, done } = fixLists(); start(shuffle([...todo, ...done].map(q => q.id)), '錯題全部重做'); },
